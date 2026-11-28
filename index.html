@@ -195,10 +195,43 @@ input[type=color]{border:2px solid var(--ink);border-radius:6px;width:28px;heigh
 .row input.amt{width:78px}
 @media (min-width:620px){ .tr-grid{grid-template-columns:repeat(2,minmax(0,1fr))} }
 .tr-box span{font-size:9px;line-height:1.15}
+.gmview{background:rgba(255,255,255,.82);border:2px solid var(--ink);border-radius:10px;padding:10px}
+.gmview select{width:100%;margin-top:6px;background:#fff;color:var(--ink);border:2px solid var(--ink);border-radius:6px;padding:6px 8px;font:500 14px var(--f-label);text-transform:uppercase}
+.dh{display:flex;gap:12px;align-items:center;margin:12px 0 10px}
+.dh .th2{width:84px;height:84px;border-radius:12px;border:2px solid var(--ink);background:#e8e4db center/cover no-repeat;flex:none}
+.dh h3{margin:0 0 2px;font:500 22px var(--f-label);text-transform:uppercase;letter-spacing:.04em}
+.dgrid{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+@media (min-width:620px){ .dgrid{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:start} }
+.dsheet{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 14px;background:rgba(255,255,255,.7);border:1px solid rgba(0,0,0,.15);border-radius:10px;padding:10px}
+.kvb{min-width:34px;text-align:center;background:#fff;border:2px solid var(--ink);border-radius:6px;font:600 14px var(--f-label);padding:1px 6px}
+.dmeters{display:flex;flex-direction:column;gap:8px}
+.tabs button{padding:6px 8px;font-size:13px}
+.cbar{display:flex;flex-direction:column;gap:8px;align-items:center;background:rgba(255,255,255,.85);border:2px solid var(--ink);border-radius:10px;padding:10px}
+.cc{display:flex;gap:8px;align-items:center;justify-content:center;width:100%}
+.cc button{width:54px;height:44px;display:flex;align-items:center;justify-content:center;padding:0}
+.cc .cyc{flex:1;max-width:230px;width:auto;font:400 24px var(--f-head);letter-spacing:.06em;background:var(--orange);color:var(--ink);text-transform:none}
+.cc .cyc:hover{background:#f57d3d}
+.cc .cyc.static{background:none;max-width:none;flex:none}
+.cyc.static{display:block;text-align:center;font:400 28px var(--f-head);color:var(--orange);text-shadow:1px 1px 0 rgba(0,0,0,.35)}
+.cmenu{display:flex;gap:10px;align-items:center;background:#fff7ef;border:2px solid var(--orange);border-radius:10px;padding:6px 12px;font:500 14px var(--f-label);text-transform:uppercase}
+.cmenu b{font:400 28px var(--f-head);min-width:36px;text-align:center}
+.cmenu button{width:40px;height:34px;padding:0;display:flex;align-items:center;justify-content:center}
+.endrow{display:flex;align-items:center;gap:10px;font:500 16px var(--f-label);text-transform:uppercase}
+.endturn{width:58px;height:46px;background:var(--danger);color:#fff;display:flex;align-items:center;justify-content:center;padding:0}
+.endturn:hover:not(:disabled){background:#e0503f}
+.endturn:disabled{opacity:.35;cursor:not-allowed}
+.turnnow{font:500 14px var(--f-label);text-transform:uppercase;text-align:center}
+.oi{display:flex;gap:8px;align-items:center;padding:6px;border-top:1px solid rgba(0,0,0,.2);border-radius:8px}
+.oi.hot{background:#fff1ad}
+.oi.now{background:#ffe3c4;outline:2px solid var(--orange)}
+.th3{width:36px;height:36px;border-radius:8px;border:2px solid var(--ink);background:#e8e4db center/cover no-repeat;flex:none}
+.oi .qt{font:500 15px var(--f-label);text-transform:uppercase;letter-spacing:.03em}
+.iv{font:600 16px var(--f-label);min-width:34px;text-align:right}
+.oi button{padding:2px 8px;font-size:12px}
 </style>
 </head>
 <body>
-<div class="topbar"><img class="logo" src="logo.png" alt="DONES"><nav class="tabs"><button id="tabMine" class="on">Mi ficha</button><button id="tabParty">Party</button></nav><div class="sheet-title">Hoja de personaje</div></div>
+<div class="topbar"><img class="logo" src="logo.png" alt="DONES"><nav class="tabs"><button id="tabMine" class="on">Mi ficha</button><button id="tabParty">Party</button><button id="tabCombat">Enfrentamiento</button></nav><div class="sheet-title">Hoja de personaje</div></div>
 <div id="mine" class="view">
 <header>
   <div id="avatar" title="Subir imagen" tabindex="0" role="button">Subir imagen</div>
@@ -212,7 +245,7 @@ input[type=color]{border:2px solid var(--ink);border-radius:6px;width:28px;heigh
   <main id="stats" style="display:flex;flex-direction:column;gap:8px"></main>
 </div>
 
-<label class="cfg" style="font-size:13px"><input type="checkbox" id="share"> Compartir mi ficha con la party</label>
+<label class="cfg" style="font-size:13px"><input type="checkbox" id="share"> Compartir mi ficha con la party (el GM siempre la ve)</label>
 <footer>
   <button id="importSheet">Importar hoja (Excel o CSV)</button>
   <button id="reset">Reiniciar ficha</button>
@@ -220,6 +253,7 @@ input[type=color]{border:2px solid var(--ink);border-radius:6px;width:28px;heigh
 </footer>
 </div>
 <div id="party" class="view" hidden></div>
+<div id="combat" class="view" hidden></div>
 <div id="msg" aria-live="polite"></div>
 
 <script type="module">
@@ -702,25 +736,50 @@ function ensureThumb(cb){
   if (thumbSrc === state.img) return cb();
   const im = new Image();
   im.onload = () => {
-    const c = document.createElement("canvas"); c.width = c.height = 64;
-    c.getContext("2d").drawImage(im, 0, 0, 64, 64);
+    const c = document.createElement("canvas"); c.width = c.height = 96;
+    c.getContext("2d").drawImage(im, 0, 0, 96, 96);
     thumb = c.toDataURL("image/jpeg", 0.6); thumbSrc = state.img; cb();
   };
   im.onerror = () => { thumb = ""; cb(); };
   im.src = state.img;
 }
 
+/* Ofuscación: evita que la ficha se lea a simple vista en las herramientas de desarrollador.
+   No es cifrado: quien lea este código podría revertirla. */
+let obfKey = "donesowl";
+const te = new TextEncoder(), td = new TextDecoder();
+function obfuscate(obj){
+  const data = te.encode(JSON.stringify(obj)), key = te.encode(obfKey);
+  const nonce = crypto.getRandomValues(new Uint8Array(4));
+  const out = new Uint8Array(4 + data.length); out.set(nonce);
+  for (let i = 0; i < data.length; i++) out[4 + i] = data[i] ^ key[i % key.length] ^ nonce[i % 4] ^ ((i * 31) & 255);
+  let bin = "";
+  for (let i = 0; i < out.length; i += 8192) bin += String.fromCharCode(...out.subarray(i, i + 8192));
+  return "v2:" + btoa(bin);
+}
+function deobfuscate(str){
+  try {
+    const out = Uint8Array.from(atob(str.slice(3)), c => c.charCodeAt(0)), key = te.encode(obfKey);
+    const data = new Uint8Array(out.length - 4);
+    for (let i = 0; i < data.length; i++) data[i] = out[4 + i] ^ key[i % key.length] ^ out[i % 4] ^ ((i * 31) & 255);
+    return JSON.parse(td.decode(data));
+  } catch(e){ return null; }
+}
+function readPlayers(ps){
+  return ps.map(p => {
+    const m = p.metadata?.[META];
+    return typeof m === "string" && m.startsWith("v2:") ? { ...p, metadata:{ ...p.metadata, [META]: deobfuscate(m) } } : p;
+  });
+}
+
 function share(){
   if (!OBR || isGM) return;
   clearTimeout(share.t);
   share.t = setTimeout(() => ensureThumb(() => {
-    let payload = { on:false };
-    if (state.share){
-      const sx = {};
-      for (const k in state.stats){ const s = state.stats[k]; sx[k] = [s.cur, s.unlimited ? null : s.max, s.color, s.prot]; }
-      payload = { on:true, name:state.name, thumb, s:sx };
-    }
-    OBR.player.setMetadata({ [META]: payload }).catch(()=>{});
+    const sx = {};
+    for (const k in state.stats){ const st = state.stats[k]; sx[k] = [st.cur, st.unlimited ? null : st.max, st.color, st.prot]; }
+    const payload = { on:state.share, name:state.name, thumb, s:sx, d:{ ...state.data } };
+    OBR.player.setMetadata({ [META]: obfuscate(payload) }).catch(()=>{});
   }), 250);
 }
 
@@ -768,12 +827,128 @@ function queueHTML(){
   return h + "</section>";
 }
 
+const FULL = { resFis:"Resistencia física", resEne:"Resistencia energética", resMen:"Resistencia mental", salud:"Salud", saludMen:"Salud mental", hpExtra:"HP Extra" };
+let gmSel = "";
+
+function detailHTML(p, d){
+  const vals = d.d && typeof d.d === "object" ? d.d : null;
+  const bg = okImg(d.thumb) ? `background-image:url(&quot;${d.thumb}&quot;)` : "";
+  const names = { resFis:"FIS", resEne:"ENE", resMen:"MEN" };
+  let h = `<div class="dh"><div class="th2" style="${bg}"></div><div><h3>${esc(d.name || p.name)}${inQ(p.id) ? '<span class="rb">Reacción</span>' : ""}</h3><div class="val">${esc(p.name)}</div></div></div><div class="dgrid"><div>`;
+  h += '<div class="dsheet">' + SHEET.map(([title, fields]) => `<section class="sh"><h4>${title}</h4>` + fields.map(([key, label]) => {
+    const n = vals && vals[key] != null ? Number(vals[key]) : NaN;
+    return `<div class="kv"><span>${label}</span><span class="kvb">${Number.isFinite(n) ? n : "–"}</span></div>`;
+  }).join("") + "</section>").join("") + "</div>";
+  if (!vals) h += '<div class="empty">Este jugador aún no comparte sus estadísticas. Debe recargar la extensión.</div>';
+  h += '</div><div class="dmeters">';
+  for (const k of Object.keys(FULL)){
+    const v = d.s?.[k]; if (!Array.isArray(v)) continue;
+    const col = /^#[0-9a-f]{6}$/i.test(v[2]) ? v[2] : "#888888", cur = num(v[0]);
+    if (v[1] === null){
+      const pt = (Array.isArray(v[3]) ? v[3] : [v[3]]).map(x => names[x]).filter(Boolean).join(" / ");
+      h += `<section class="stat" style="--c:${col}"><div class="top"><b>${FULL[k]}</b><span class="val">${cur}</span></div>${pt ? `<div class="mini" style="grid-template-columns:1fr"><span>Protege: ${pt}</span></div>` : ""}</section>`;
+      continue;
+    }
+    const max = Math.max(1, num(v[1]));
+    let pen = "", ticks = "";
+    if (k === "salud" || k === "saludMen"){
+      const pn = penalty({ cur: Math.min(cur, max), max });
+      pen = `<span class="pen${pn ? " on" : ""}">${pn ? "Penalizador -" + pn : "Sin penalizador"}</span>`;
+      ticks = '<i class="tick" style="left:33.33%"></i><i class="tick" style="left:66.66%"></i>';
+    }
+    h += `<section class="stat" style="--c:${col}"><div class="top"><b>${FULL[k]}</b>${pen}<span class="val">${cur} / ${max}</span></div><div class="bar"><div class="fill" style="width:${Math.min(100, cur / max * 100)}%"></div>${ticks}</div></section>`;
+  }
+  return h + "</div></div>";
+}
+
+function gmViewHTML(){
+  const label = p => p.metadata[META].name || p.name;
+  const list = players.filter(p => { const d = p.metadata?.[META]; return d && d.s; })
+    .sort((a, b) => label(a).localeCompare(label(b)));
+  if (gmSel && !list.some(p => p.id === gmSel)) gmSel = "";
+  let h = '<section class="gmview"><div class="top"><b>Ficha detallada</b></div>'
+    + '<select id="gmPick" aria-label="Elegir jugador"><option value="">— Elige un jugador —</option>'
+    + list.map(p => `<option value="${esc(p.id)}"${p.id === gmSel ? " selected" : ""}>${esc(label(p))} (${esc(p.name)})${p.metadata[META].on ? "" : " · oculta"}</option>`).join("") + "</select>";
+  const sel = list.find(p => p.id === gmSel);
+  h += sel ? detailHTML(sel, sel.metadata[META])
+    : `<div class="empty">${list.length ? "Elige un jugador para ver su ficha completa." : "Ningún jugador comparte su ficha todavía."}</div>`;
+  return h + "</section>";
+}
+
+/* ---------- Enfrentamiento ---------- */
+const COMBK = "com.advelas.donesowl/combate";
+let combat = { list:[], turn:"", cycle:1, seq:0, locked:[] }, cycleOpen = false, clearArmed = false;
+function normC(c){
+  const list = Array.isArray(c?.list) ? c.list
+    .filter(e => e && typeof e.id === "string" && Number.isFinite(Number(e.val)))
+    .map(e => ({ id:e.id, name:String(e.name ?? "").slice(0, 40), img:typeof e.img === "string" ? e.img : "",
+      val:Math.round(Number(e.val)), owner:String(e.owner ?? ""), seq:Number(e.seq) || 0 })) : [];
+  return { list, turn:String(c?.turn ?? ""), cycle:Math.max(1, Math.floor(Number(c?.cycle)) || 1), seq:Number(c?.seq) || 0,
+    locked:Array.isArray(c?.locked) ? c.locked.filter(x => typeof x === "string") : [] };
+}
+const sortedC = c => [...c.list].sort((a, b) => b.val - a.val || a.seq - b.seq);
+const okUrl = u => typeof u === "string" && /^https:\/\/[^\s"'()<>\\]+$/.test(u);
+const ICO_L = '<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M16 4 6 12l10 8z"/></svg>';
+const ICO_R = '<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="m8 4 10 8-10 8z"/></svg>';
+const ICO_END = '<svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true"><path d="M5 5l10 7-10 7zM17 5h2.5v14H17z"/></svg>';
+
+function renderCombat(){
+  const box = $("#combat"); if (box.hidden) return;
+  if (!OBR){ box.innerHTML = '<div class="empty">El enfrentamiento solo está disponible dentro de Owlbear Rodeo.</div>'; return; }
+  const L = sortedC(combat), cur = L.find(e => e.id === combat.turn), mine = !!cur && cur.owner === selfId;
+  let h = '<section class="cbar">';
+  if (isGM){
+    h += `<div class="cc"><button data-c="prev" aria-label="Turno anterior">${ICO_L}</button>`
+      + `<button class="cyc" data-c="cycle" aria-expanded="${cycleOpen}">Ciclo ${combat.cycle}</button>`
+      + `<button data-c="next" aria-label="Turno siguiente">${ICO_R}</button></div>`;
+    if (cycleOpen) h += `<div class="cmenu"><span>Ciclo</span><button data-c="cm-" aria-label="Ciclo anterior">${ICO_L}</button><b>${combat.cycle}</b><button data-c="cm+" aria-label="Ciclo siguiente">${ICO_R}</button></div>`;
+  } else {
+    h += `<div class="cc"><span class="cyc static">Ciclo ${combat.cycle}</span></div>`
+      + `<div class="endrow"><button class="endturn" data-c="end" aria-label="Finalizar turno"${mine ? "" : " disabled"}>${ICO_END}</button><span>Finalizar turno</span></div>`;
+  }
+  if (cur) h += `<div class="turnnow">Turno de <b>${esc(cur.name)}</b></div>`;
+  h += "</section>" + queueHTML();
+
+  h += `<section class="stat" style="--c:#f08a3c"><div class="top"><b>Orden de acción</b><span class="val">${L.length}</span></div>`;
+  if (!L.length) h += '<div class="empty" style="padding:8px">Nadie en iniciativa. Haz clic derecho sobre un token y elige "Añadir a iniciativa" o "Tirada de iniciativa".</div>';
+  L.forEach((e, i) => {
+    const hot = e.owner && inQ(e.owner);
+    const bg = okUrl(e.img) ? ` style="background-image:url(&quot;${e.img}&quot;)"` : "";
+    h += `<div class="oi${e.id === combat.turn ? " now" : ""}${hot ? " hot" : ""}"><span class="qn">${i + 1}</span><div class="th3"${bg}></div>`
+      + `<span class="qt">${esc(e.name)}</span>${hot ? '<span class="rb">Reacción</span>' : e.owner && combat.locked.includes(e.owner) ? '<span class="rb" style="background:#e8e4db">sin reacción</span>' : ""}<span class="iv">${e.val}</span>`
+      + (isGM ? `<button data-c="rm" data-id="${esc(e.id)}" aria-label="Quitar de la iniciativa">✕</button>` : "") + "</div>";
+  });
+  h += "</section>";
+  if (isGM && L.length) h += `<button data-c="clear"${clearArmed ? ' class="dmg"' : ""}>${clearArmed ? "¿Seguro? Toca otra vez para confirmar" : "Terminar enfrentamiento"}</button>`;
+  box.innerHTML = h;
+}
+
+$("#combat").onclick = e => {
+  const b = e.target.closest("[data-c],[data-op]"); if (!b || !OBR) return;
+  if (b.dataset.op){ if (isGM) send({ type:"op", op:b.dataset.op, id:b.dataset.id }); return; }
+  const c = b.dataset.c;
+  if (c === "end"){ send({ type:"combat", op:"turnend", owner:selfId }); return; }
+  if (!isGM) return;
+  if (c === "cycle"){ cycleOpen = !cycleOpen; renderCombat(); return; }
+  if (c === "clear"){
+    if (!clearArmed){ clearArmed = true; renderCombat(); setTimeout(() => { clearArmed = false; renderCombat(); }, 4000); return; }
+    clearArmed = false; send({ type:"combat", op:"clear" }); return;
+  }
+  if (c === "rm") send({ type:"combat", op:"remove", id:b.dataset.id });
+  else if (c === "prev" || c === "next") send({ type:"combat", op:c });
+  else if (c === "cm-") send({ type:"combat", op:"cycle", n:combat.cycle - 1 });
+  else if (c === "cm+") send({ type:"combat", op:"cycle", n:combat.cycle + 1 });
+};
+
 function renderParty(){
+  renderCombat();
   const box = $("#party"); if (box.hidden) return;
+  if (document.activeElement && document.activeElement.id === "gmPick"){ renderParty.pending = true; return; }
   if (!OBR){ box.innerHTML = '<div class="empty">La party solo está disponible dentro de Owlbear Rodeo.</div>'; return; }
   let html = "";
-  if (isGM) html += `<button data-reset class="newround">${roundArmed ? "¿Seguro? Toca otra vez para confirmar" : "Nueva ronda: limpiar cola y reacciones"}</button>`;
+  if (isGM) html += `<button data-reset class="newround">${roundArmed ? "¿Seguro? Toca otra vez para confirmar" : "Nuevo ciclo: limpiar cola y reacciones"}</button>`;
   html += queueHTML();
+  if (isGM) html += gmViewHTML();
   if (!isGM){
     const own = {};
     for (const k in state.stats){ const s = state.stats[k]; own[k] = [s.cur, s.unlimited ? null : s.max, s.color, s.prot]; }
@@ -783,18 +958,25 @@ function renderParty(){
   [...players].sort((a, b) => a.name.localeCompare(b.name)).forEach(p => {
     const d = p.metadata?.[META];
     const hot = inQ(p.id);
-    if (d && d.on && d.s){
+    if (d && d.s && (d.on || isGM)){
       n++;
-      html += cardHTML(d.name || p.name, d.thumb, d.s, d.name ? ` <small style="color:var(--muted);font-weight:400">${esc(p.name)}</small>` : "", hot);
+      html += cardHTML(d.name || p.name, d.thumb, d.s, (d.name ? ` <small style="color:var(--muted);font-weight:400">${esc(p.name)}</small>` : "") + (d.on ? "" : ' <small style="color:var(--danger);font-weight:400">· oculta a la party</small>'), hot);
     } else if (p.role !== "GM"){
       n++;
-      html += `<div class="pc${hot ? " hot" : ""}"><div class="info"><h3>${esc(p.name)}${hot ? '<span class="rb">Reacción</span>' : ""}</h3><div class="empty" style="padding:2px;text-align:left">No compartió su ficha.</div></div></div>`;
+      html += `<div class="pc${hot ? " hot" : ""}"><div class="info"><h3>${esc(p.name)}${hot ? '<span class="rb">Reacción</span>' : ""}</h3><div class="empty" style="padding:2px;text-align:left">${isGM ? "Sin datos todavía. Debe recargar la extensión." : "No compartió su ficha."}</div></div></div>`;
     }
   });
   if (isGM && !n) html += '<div class="empty">Aún no hay jugadores en la sala.</div>';
   box.innerHTML = html;
 }
 
+$("#party").onchange = e => {
+  if (e.target.id !== "gmPick") return;
+  gmSel = e.target.value; e.target.blur(); renderParty();
+};
+$("#party").addEventListener("focusout", e => {
+  if (e.target.id === "gmPick" && renderParty.pending){ renderParty.pending = false; setTimeout(renderParty, 0); }
+});
 $("#party").onclick = e => {
   if (!OBR || !isGM) return;
   const b = e.target.closest("[data-reset],[data-op]"); if (!b) return;
@@ -808,25 +990,28 @@ $("#party").onclick = e => {
   } else send({ type:"op", op:b.dataset.op, id:b.dataset.id });
 };
 
-function tab(party){
-  $("#mine").hidden = party; $("#party").hidden = !party;
-  $("#tabMine").classList.toggle("on", !party); $("#tabParty").classList.toggle("on", party);
+let curTab = "mine";
+function tab(name){
+  curTab = name;
+  $("#mine").hidden = name !== "mine"; $("#party").hidden = name !== "party"; $("#combat").hidden = name !== "combat";
+  for (const [n, id] of [["mine", "tabMine"], ["party", "tabParty"], ["combat", "tabCombat"]]) $("#" + id).classList.toggle("on", n === name);
   renderParty();
 }
-$("#tabMine").onclick = () => tab(false);
-$("#tabParty").onclick = () => tab(true);
+$("#tabMine").onclick = () => tab("mine");
+$("#tabParty").onclick = () => tab("party");
+$("#tabCombat").onclick = () => tab("combat");
 $("#share").onchange = e => { state.share = e.target.checked; save(); };
 
 /* Reacción: el jugador solo puede activarla; la devuelve el GM */
 function updateReact(){
-  const el = $("#react"), used = reactionUsed();
-  el.checked = used; el.disabled = !OBR || used;
+  const el = $("#react"), used = reactionUsed(), blocked = !used && combat.locked.includes(selfId);
+  el.checked = used; el.disabled = !OBR || used || blocked;
   const i = queue.findIndex(e => e.id === selfId);
-  $("#react + span").textContent = !used ? "Reacción"
+  $("#react + span").textContent = !used ? (blocked ? "Reacción (se activa al empezar tu turno)" : "Reacción")
     : i >= 0 ? `Reacción usada (n.º ${i + 1}${queue[i].done ? ", resuelta" : ""})` : "Reacción usada";
 }
 $("#react").onchange = async e => {
-  if (!OBR || reactionUsed() || !e.target.checked){ updateReact(); return; }
+  if (!OBR || reactionUsed() || combat.locked.includes(selfId) || !e.target.checked){ updateReact(); return; }
   sent = true; updateReact();
   clearTimeout(sentT);
   sentT = setTimeout(() => {
@@ -839,9 +1024,9 @@ $("#react").onchange = async e => {
 /* El GM solo ve la party: sin ficha propia y sin compartir nada */
 function applyRole(role){
   isGM = role === "GM";
-  document.querySelector(".tabs").hidden = isGM;
+  $("#tabMine").hidden = isGM;
   if (isGM && OBR) OBR.player.setMetadata({ [META]: { on:false } });
-  tab(isGM);
+  tab(curTab === "combat" ? "combat" : isGM ? "party" : "mine");
 }
 
 async function init(){
@@ -852,13 +1037,15 @@ async function init(){
     if (sdk.isAvailable){
       OBR = sdk;
       KEY = "ficha-personaje-v1:" + OBR.room.id;
+      obfKey = "donesowl:" + OBR.room.id;
       selfId = await OBR.player.getId();
       registerDiceListeners();
-      players = await OBR.party.getPlayers();
-      queue = normQ(await OBR.room.getMetadata());
-      OBR.party.onChange(ps => { players = ps; renderParty(); });
+      players = readPlayers(await OBR.party.getPlayers());
+      const md0 = await OBR.room.getMetadata();
+      queue = normQ(md0); combat = normC(md0?.[COMBK]);
+      OBR.party.onChange(ps => { players = readPlayers(ps); renderParty(); });
       OBR.room.onMetadataChange(md => {
-        queue = normQ(md);
+        queue = normQ(md); combat = normC(md?.[COMBK]);
         if (inQ(selfId)) sent = false;
         updateReact(); renderParty();
       });

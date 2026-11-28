@@ -5,27 +5,234 @@
 <script type="module">
 import OBR from "https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm";
 
-const CH = "com.advelas.donesowl/evento";
-const ROOMK = "com.advelas.donesowl/cola";
+const SRC = "com.advelas.donesowl";
+const CH = SRC + "/evento", ROOMK = SRC + "/cola", COMBK = SRC + "/combate", MODAL = SRC + "/prompt";
+const BASE_DICE = "3d10dl1dh1";
 
-// Solo el GM escribe la cola. Las operaciones se hacen una tras otra
+// Solo el GM escribe la cola y el enfrentamiento. Las operaciones se hacen una tras otra
 // para respetar el orden en que llegan los mensajes.
 let chain = Promise.resolve();
 const run = fn => { chain = chain.then(fn).catch(() => {}); };
 const isGM = async () => (await OBR.player.getRole()) === "GM";
+const send = d => OBR.broadcast.sendMessage(CH, d, { destination: "ALL" });
+
+/* ---------- Cola de reacciones ---------- */
 const readQ = async () => {
   const q = (await OBR.room.getMetadata())[ROOMK]?.q;
   return Array.isArray(q) ? q : [];
 };
 const writeQ = q => OBR.room.setMetadata({ [ROOMK]: { q } });
 
-OBR.onReady(() => {
+/* ---------- Enfrentamiento: iniciativa, turno y ciclo ---------- */
+function normC(c){
+  const list = Array.isArray(c?.list) ? c.list
+    .filter(e => e && typeof e.id === "string" && Number.isFinite(Number(e.val)))
+    .map(e => ({ id: e.id, name: String(e.name ?? "").slice(0, 40), img: typeof e.img === "string" ? e.img : "",
+      val: Math.round(Number(e.val)), owner: String(e.owner ?? ""), seq: Number(e.seq) || 0 })) : [];
+  return { list, turn: String(c?.turn ?? ""), cycle: Math.max(1, Math.floor(Number(c?.cycle)) || 1), seq: Number(c?.seq) || 0, started: !!c?.started,
+    locked: Array.isArray(c?.locked) ? c.locked.filter(x => typeof x === "string") : [] };
+}
+const sorted = c => [...c.list].sort((a, b) => b.val - a.val || a.seq - b.seq);
+const readC = async () => normC((await OBR.room.getMetadata())[COMBK]);
+const writeC = c => OBR.room.setMetadata({ [COMBK]: c });
+
+function cleanEntry(e){
+  if (!e || typeof e.id !== "string" || !e.id || e.id.length > 80) return null;
+  const val = Math.round(Number(e.val)); if (!Number.isFinite(val)) return null;
+  return {
+    id: e.id, name: String(e.name ?? "").slice(0, 40) || "Token",
+    img: typeof e.img === "string" && /^https:\/\/\S{1,280}$/.test(e.img) ? e.img : "",
+    val: Math.max(-999, Math.min(9999, val)), owner: String(e.owner ?? "").slice(0, 80)
+  };
+}
+function go(c, dir){
+  const L = sorted(c); if (!L.length) return;
+  c.started = true;
+  let i = L.findIndex(x => x.id === c.turn);
+  if (i < 0) i = dir > 0 ? -1 : L.length;
+  i += dir;
+  if (i >= L.length){ i = 0; c.cycle++; }                         // terminó el último: ciclo siguiente
+  else if (i < 0){ if (c.cycle > 1){ i = L.length - 1; c.cycle--; } else i = 0; }
+  c.turn = L[i].id;
+}
+/* Reacción: en el ciclo 1 todos empiezan sin ella y la recuperan cuando empieza su turno */
+function lockAllButTurn(c){
+  const cur = c.list.find(x => x.id === c.turn);
+  c.locked = [...new Set(c.list.map(x => x.owner).filter(o => o && o !== cur?.owner))];
+}
+function startTurn(c){
+  const e = c.list.find(x => x.id === c.turn);
+  if (e) c.locked = c.locked.filter(o => o !== e.owner);
+}
+
+function applyOp(c, d){
+  if (d.op === "add"){
+    const e = cleanEntry(d.entry); if (!e) return;
+    const i = c.list.findIndex(x => x.id === e.id);
+    const newOwner = !!e.owner && !c.list.some(x => x.owner === e.owner);
+    if (i >= 0) c.list[i] = { ...c.list[i], ...e }; else c.list.push({ ...e, seq: ++c.seq });
+    const L = sorted(c);
+    if (!c.started || !L.some(x => x.id === c.turn)) c.turn = L[0].id;   // antes de empezar, abre quien tiene más iniciativa
+    if (!c.started) lockAllButTurn(c);
+    else if (newOwner && c.cycle === 1 && !c.locked.includes(e.owner)) c.locked.push(e.owner);
+  } else if (d.op === "remove"){
+    const L = sorted(c), i = L.findIndex(x => x.id === d.id); if (i < 0) return;
+    c.list = c.list.filter(x => x.id !== d.id);
+    const R = sorted(c);
+    if (!c.started) c.turn = R.length ? R[0].id : "";
+    else if (c.turn === d.id){ c.turn = R.length ? (R[i] || R[0]).id : ""; startTurn(c); }
+    c.locked = c.locked.filter(o => c.list.some(x => x.owner === o));
+    if (!c.started) lockAllButTurn(c);
+  } else if (d.op === "next"){ go(c, 1); startTurn(c); }
+  else if (d.op === "prev") go(c, -1);
+  else if (d.op === "cycle") c.cycle = Math.max(1, Math.round(Number(d.n)) || 1);
+  else if (d.op === "turnend"){
+    const cur = c.list.find(x => x.id === c.turn);
+    if (cur && cur.owner === d.owner){ go(c, 1); startTurn(c); }  // solo termina su turno quien lo tiene
+  } else if (d.op === "clear"){ c.list = []; c.turn = ""; c.cycle = 1; c.started = false; c.locked = []; }
+}
+
+/* La reacción de un jugador se restaura cuando empieza su turno (al avanzar, no al retroceder) */
+async function restoreReaction(c, before){
+  if (c.turn === before.turn && c.cycle === before.cycle) return;
+  const e = c.list.find(x => x.id === c.turn);
+  if (!e || !e.owner) return;
+  const q = await readQ();
+  const used = q.some(r => r.id === e.owner);
+  if (used) await writeQ(q.filter(r => r.id !== e.owner));
+  if (used || before.locked.includes(e.owner)) send({ type: "react-refresh", id: e.owner });
+}
+
+/* Las acciones del GM solo se aceptan si vienen de un GM */
+async function senderIsGM(ev){
+  try {
+    if (ev.connectionId === (await OBR.player.getConnectionId())) return true;
+    return (await OBR.party.getPlayers()).some(p => p.connectionId === ev.connectionId && p.role === "GM");
+  } catch(e){ return true; }
+}
+
+/* ---------- Datos de la ficha (los guarda la pestaña "Mi ficha") ---------- */
+const readSheet = () => { try { return JSON.parse(localStorage.getItem("ficha-personaje-v1:" + OBR.room.id)); } catch(e){ return null; } };
+const parseDelta = (str, def = "-") => {
+  let t = String(str ?? "").replace(/\s+/g, "");
+  if (!/^[+-]?\d+([+-]\d+)*$/.test(t)) return null;
+  if (!/^[+-]/.test(t)) t = def + t;
+  return t.match(/[+-]\d+/g).reduce((a, x) => a + parseInt(x, 10), 0);
+};
+const penalty = s => {
+  if (!s || !(s.max > 0)) return 0;
+  const thirds = Math.min(3, Math.floor((s.max - s.cur) / (s.max / 3) + 1e-9));
+  return [0, 2, 5, 5][Math.max(0, thirds)];
+};
+
+function itemEntry(item, sheet, ownerId){
+  const img = item.image?.url;
+  return {
+    id: item.id,
+    name: (sheet?.name || "").trim() || item.name || item.text?.plainText || "Token",
+    img: typeof img === "string" && img.startsWith("https://") ? img : "",
+    owner: ownerId
+  };
+}
+
+/* ---------- Dice+ ---------- */
+const pending = new Map();
+function checkDicePlus(){
+  const requestId = crypto.randomUUID();
+  return new Promise(resolve => {
+    const off = OBR.broadcast.onMessage("dice-plus/isReady", ev => {
+      if (ev.data && "ready" in ev.data && ev.data.requestId === requestId){ off(); resolve(true); }
+    });
+    OBR.broadcast.sendMessage("dice-plus/isReady", { requestId, timestamp: Date.now() }, { destination: "ALL" });
+    setTimeout(() => { off(); resolve(false); }, 1000);
+  });
+}
+
+async function rollInitiative(item){
+  const sheet = readSheet(), ini = sheet?.data?.iniciativa;
+  if (ini == null){
+    OBR.notification.show("Falta tu valor de Iniciativa. Impórtalo o escríbelo en Mi ficha.", "ERROR");
+    return;
+  }
+  const R = sheet.roll || {};
+  const b = String(R.bonus || "").trim() ? parseDelta(R.bonus, "+") : 0;
+  let pen = String(R.pen || "").trim() ? parseDelta(R.pen, "+") : 0;
+  if (b === null || pen === null){ OBR.notification.show("Revisa los bonificadores y penalizadores de tu ficha.", "ERROR"); return; }
+  pen = Math.abs(pen);
+  if (R.autoS !== false) pen += penalty(sheet.stats?.salud);
+  if (R.autoM !== false) pen += penalty(sheet.stats?.saludMen);
+  const cmd = BASE_DICE + (ini < 0 ? "-" : "+") + Math.abs(ini) + (b ? (b < 0 ? "-" : "+") + Math.abs(b) : "") + (pen ? "-" + pen : "") + " #Iniciativa";
+
+  if (!(await checkDicePlus())){ OBR.notification.show("No encuentro Dice+. Instálalo en la sala para tirar.", "ERROR"); return; }
+  const ownerId = await OBR.player.getId();
+  const rollId = "init_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+  pending.set(rollId, itemEntry(item, sheet, ownerId));
+  setTimeout(() => pending.delete(rollId), 120000);
+  OBR.broadcast.sendMessage("dice-plus/roll-request", {
+    rollId, playerId: ownerId, playerName: await OBR.player.getName(),
+    rollTarget: R.target || "everyone", diceNotation: cmd, showResults: true,
+    timestamp: Date.now(), source: SRC
+  }, { destination: "ALL" });
+}
+
+async function openPrompt(item){
+  const entry = itemEntry(item, readSheet(), await OBR.player.getId());
+  const url = new URL("prompt.html", location.href);
+  url.searchParams.set("entry", JSON.stringify(entry));
+  OBR.modal.open({ id: MODAL, url: url.href, width: 340, height: 250 });
+}
+
+OBR.onReady(async () => {
+  const myId = await OBR.player.getId();
+
+  /* Menú del botón derecho sobre un token */
+  const filter = { every: [{ key: "layer", value: "CHARACTER" }], max: 1 };
+  OBR.contextMenu.create({
+    id: SRC + "/init-add",
+    icons: [{ icon: new URL("init-add.svg", location.href).href, label: "Añadir a iniciativa", filter }],
+    onClick: ctx => { if (ctx.items[0]) openPrompt(ctx.items[0]); }
+  });
+  OBR.contextMenu.create({
+    id: SRC + "/init-roll",
+    icons: [{ icon: new URL("init-roll.svg", location.href).href, label: "Tirada de iniciativa", filter }],
+    onClick: ctx => { if (ctx.items[0]) rollInitiative(ctx.items[0]); }
+  });
+
+  /* El resultado de Dice+ pasa a ser el valor de iniciativa */
+  OBR.broadcast.onMessage(SRC + "/roll-result", ev => {
+    const d = ev.data, entry = d && pending.get(d.rollId);
+    if (!entry) return;
+    pending.delete(d.rollId);
+    const val = Number(d.result?.totalValue);
+    if (Number.isFinite(val)) send({ type: "combat", op: "add", entry: { ...entry, val } });
+  });
+  OBR.broadcast.onMessage(SRC + "/roll-error", ev => {
+    const d = ev.data;
+    if (!d || !pending.delete(d.rollId)) return;
+    OBR.notification.show("Dice+ no pudo hacer la tirada: " + d.error, "ERROR");
+  });
+
+  /* Aviso de turno para todos */
+  let lastTurn = normC((await OBR.room.getMetadata())[COMBK]).turn;
+  OBR.room.onMetadataChange(md => {
+    const c = normC(md[COMBK]);
+    if (c.turn && c.turn !== lastTurn){
+      const e = c.list.find(x => x.id === c.turn);
+      if (e){
+        if (e.owner === myId) OBR.notification.show("¡Es tu turno, " + e.name + "! · Ciclo " + c.cycle, "SUCCESS");
+        else OBR.notification.show("Turno de " + e.name + " · Ciclo " + c.cycle, "INFO");
+      }
+    }
+    lastTurn = c.turn;
+  });
+
   OBR.broadcast.onMessage(CH, async ev => {
     const d = ev.data;
     if (!d || typeof d !== "object") return;
 
     if (d.type === "reaccion" && typeof d.id === "string" && typeof d.name === "string") {
       const name = d.name.slice(0, 40);
+      if ((await readC()).locked.includes(d.id)) return;                 // aún no empieza su turno
       OBR.notification.show(name + " usó su reacción", "INFO");
       run(async () => {
         if (!(await isGM())) return;
@@ -37,12 +244,12 @@ OBR.onReady(() => {
     }
 
     else if (d.type === "reset") {
-      OBR.notification.show("Nueva ronda: reacciones restauradas", "SUCCESS");
+      OBR.notification.show("Nuevo ciclo: reacciones restauradas", "SUCCESS");
       run(async () => { if (await isGM()) await writeQ([]); });
     }
 
     else if (d.type === "op" && typeof d.id === "string") {
-      if (d.op === "return" && d.id === (await OBR.player.getId())) {
+      if (d.op === "return" && d.id === myId) {
         OBR.notification.show("El GM te devolvió tu reacción", "SUCCESS");
       }
       run(async () => {
@@ -52,6 +259,26 @@ OBR.onReady(() => {
         else if (d.op === "return") q = q.filter(e => e.id !== d.id);
         else return;
         await writeQ(q);
+      });
+    }
+
+    else if (d.type === "react-refresh" && d.id === myId) {
+      OBR.notification.show("Tu reacción está disponible: empezó tu turno", "SUCCESS");
+    }
+
+    else if (d.type === "combat" && typeof d.op === "string") {
+      if (d.op === "add" && d.entry && typeof d.entry.name === "string") {
+        OBR.notification.show(d.entry.name.slice(0, 40) + " entra en iniciativa: " + Math.round(Number(d.entry.val)), "INFO");
+      }
+      const privileged = ["next", "prev", "cycle", "remove", "clear"].includes(d.op);
+      run(async () => {
+        if (!(await isGM())) return;
+        if (privileged && !(await senderIsGM(ev))) return;
+        const c = await readC();
+        const before = { turn: c.turn, cycle: c.cycle, locked: [...c.locked] };
+        applyOp(c, d);
+        await writeC(c);
+        if (d.op === "next" || d.op === "turnend" || d.op === "remove") await restoreReaction(c, before);
       });
     }
   });
