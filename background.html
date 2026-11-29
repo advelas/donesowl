@@ -4,9 +4,11 @@
 <body>
 <script type="module">
 import OBR from "https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm";
+import { mergeDefs, normS, statusApply, statusTick } from "./estados.js";
 
 const SRC = "com.advelas.donesowl";
 const CH = SRC + "/evento", ROOMK = SRC + "/cola", COMBK = SRC + "/combate", MODAL = SRC + "/prompt";
+const STK = SRC + "/estados", DEFK = SRC + "/estados-def";
 const BASE_DICE = "3d10dl1dh1";
 
 // Solo el GM escribe la cola y el enfrentamiento. Las operaciones se hacen una tras otra
@@ -22,6 +24,11 @@ const readQ = async () => {
   return Array.isArray(q) ? q : [];
 };
 const writeQ = q => OBR.room.setMetadata({ [ROOMK]: { q } });
+
+/* ---------- Estados (solo el GM escribe) ---------- */
+const readS = async () => normS((await OBR.room.getMetadata())[STK]);
+const writeS = l => OBR.room.setMetadata({ [STK]: { list: l } });
+const readDefs = async () => mergeDefs((await OBR.room.getMetadata())[DEFK]);
 
 /* ---------- Enfrentamiento: iniciativa, turno y ciclo ---------- */
 function normC(c){
@@ -93,10 +100,24 @@ function applyOp(c, d){
 }
 
 /* La reacción de un jugador se restaura cuando empieza su turno (al avanzar, no al retroceder) */
+async function tickStatuses(c, e){
+  const L = await readS();
+  if (!L.some(x => x.src === e.id && x.d !== null)) return;
+  const { L: next, gone } = statusTick(L, e.id);
+  await writeS(next);
+  if (gone.length){
+    const defs = await readDefs();
+    const txt = gone.map(g => (defs.find(d => d.id === g.s)?.name || g.s) + " en " + (c.list.find(x => x.id === g.t)?.name || "?")).join(", ");
+    send({ type: "status-note", text: "Terminó: " + txt });
+  }
+}
+
 async function restoreReaction(c, before){
   if (c.turn === before.turn && c.cycle === before.cycle) return;
   const e = c.list.find(x => x.id === c.turn);
-  if (!e || !e.owner) return;
+  if (!e) return;
+  await tickStatuses(c, e);
+  if (!e.owner) return;
   const q = await readQ();
   const used = q.some(r => r.id === e.owner);
   if (used) await writeQ(q.filter(r => r.id !== e.owner));
@@ -266,6 +287,36 @@ OBR.onReady(async () => {
       OBR.notification.show("Tu reacción está disponible: empezó tu turno", "SUCCESS");
     }
 
+    else if (d.type === "status-note" && typeof d.text === "string") {
+      OBR.notification.show(d.text.slice(0, 160), "INFO");
+    }
+
+    else if (d.type === "status" && typeof d.op === "string") {
+      if (d.op === "apply" && typeof d.stname === "string") {
+        OBR.notification.show(String(d.sname || "?").slice(0, 30) + " aplicó " + d.stname.slice(0, 30) + " a " + String(d.tname || "?").slice(0, 30), "INFO");
+      }
+      const privileged = ["remove", "dec", "setdur"].includes(d.op);
+      run(async () => {
+        if (!(await isGM())) return;
+        if (privileged && !(await senderIsGM(ev))) return;
+        let L = await readS();
+        if (d.op === "apply"){
+          const c = await readC();
+          const def = (await readDefs()).find(x => x.id === d.state && !x.off);
+          if (!def || !c.list.some(x => x.id === d.target) || !c.list.some(x => x.id === d.src)) return;
+          L = statusApply(L, def, d.target, d.src);
+        } else if (d.op === "remove"){
+          L = L.filter(x => !(x.t === d.target && x.s === d.state));
+        } else if (d.op === "dec"){
+          L = L.flatMap(x => x.t === d.target && x.s === d.state ? (x.n > 1 ? [{ ...x, n: x.n - 1 }] : []) : [x]);
+        } else if (d.op === "setdur"){
+          const v = d.d === null ? null : Math.max(1, Math.min(99, Math.round(Number(d.d)) || 1));
+          L = L.map(x => x.t === d.target && x.s === d.state ? { ...x, d: v } : x);
+        } else return;
+        await writeS(L);
+      });
+    }
+
     else if (d.type === "combat" && typeof d.op === "string") {
       if (d.op === "add" && d.entry && typeof d.entry.name === "string") {
         OBR.notification.show(d.entry.name.slice(0, 40) + " entra en iniciativa: " + Math.round(Number(d.entry.val)), "INFO");
@@ -278,6 +329,11 @@ OBR.onReady(async () => {
         const before = { turn: c.turn, cycle: c.cycle, locked: [...c.locked] };
         applyOp(c, d);
         await writeC(c);
+        if (d.op === "remove" || d.op === "clear"){
+          const L = await readS();
+          const keep = d.op === "clear" ? [] : L.filter(x => x.t !== d.id && x.src !== d.id);
+          if (keep.length !== L.length) await writeS(keep);
+        }
         if (d.op === "next" || d.op === "turnend" || d.op === "remove") await restoreReaction(c, before);
       });
     }
