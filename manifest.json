@@ -1,11 +1,11 @@
 {
-  "name": "Dones - Panel de Control",
+  "name": "Ficha de personaje",
   "version": "1.6.0",
   "manifest_version": 1,
-  "description": "Panel de control para tu partida de Dones",
+  "description": "Controla resistencias y salud de tu personaje.",
   "author": "advelas",
   "action": {
-    "title": "Panel",
+    "title": "Ficha",
     "icon": "https://advelas.github.io/donesowl/icon.svg",
     "popover": "https://advelas.github.io/donesowl/index.html",
     "width": 780,
