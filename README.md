@@ -34,13 +34,10 @@ Extensión para [Owlbear Rodeo](https://www.owlbear.rodeo/) que lleva el control
    https://advelas.github.io/donesowl/manifest.json
    ```
 
-4. Solo el dueño de la sala instala la extensión.
-
 ### Actualizar a una versión nueva
 
-1. Sube los archivos nuevos al repositorio y espera uno o dos minutos a que GitHub Pages los publique.
-2. Recarga Owlbear con **Ctrl + F5**.
-3. Si algo no cambia, quita la extensión y vuelve a agregarla con el mismo enlace: Owlbear guarda el manifest en caché.
+1. Recarga Owlbear con **Ctrl + F5**.
+2. Si algo no cambia, quita la extensión y vuelve a agregarla con el mismo enlace: Owlbear guarda el manifest en caché.
 
 El segundo plano (`background.html`) solo se carga al agregar la extensión, así que tras actualizarlo conviene quitarla y volver a agregarla.
 
@@ -162,8 +159,6 @@ El botón **Importar hoja (Excel o CSV)** está al pie de *Mi ficha*.
 1. Pulsa el botón y elige tu archivo `.xlsx` (también acepta `.xlsm` y `.csv`).
 2. La extensión busca la pestaña **Lista de cálculo** (cualquier pestaña cuyo nombre contenga "lista"), lee la **columna A** (nombre del dato) y la **columna B** (valor) y completa tu ficha.
 3. Aparece el aviso *"Hoja importada: N valores"*.
-
-**Funciona también si la pestaña está oculta**, así que puedes ocultarla para que los jugadores no rompan los valores.
 
 ### Qué se carga
 
@@ -414,7 +409,6 @@ Como GM no tienes ficha: solo ves *Party* y *Enfrentamiento*.
 - **Tu ficha** (nombre, imagen, estadísticas, medidores, selección de tirada) se guarda automáticamente **en el navegador**, por separado para cada sala.
 - No se sincroniza entre dispositivos: si abres Owlbear en otro navegador o equipo, tendrás una ficha vacía. Si borras los datos del navegador, pierdes la ficha. Conserva tu Excel original para poder reimportar.
 - **La cola de reacciones, la iniciativa y los estados** viven en la sala, no en tu navegador.
-- Para que el GM y la party vean las fichas, estas se publican en los datos de la sala. Se **ofuscan** para que no se lean a simple vista en las herramientas de desarrollador, pero **no es un cifrado seguro**: alguien con conocimientos técnicos podría leerlas. Que un jugador no comparta su ficha la oculta de la pantalla de los demás, no garantiza privacidad real. Para una mesa de amigos suele bastar.
 
 ## 13. Problemas frecuentes
 
@@ -455,7 +449,5 @@ Todos los archivos van en la **raíz** del repositorio, junto a la carpeta `esta
 - Las reacciones, la iniciativa y los estados dependen de mensajes entre navegadores y de que haya un GM conectado.
 - **Token asignado:** Owlbear no sabe qué token es de quién. El menú de clic derecho aparece en cualquier token de personaje, y quien añade un token a la iniciativa queda como su dueño.
 - El token necesita una imagen con dirección web para verse en la iniciativa; si no, se ve un recuadro vacío.
-- La lista privada de estados del GM se oculta en la pantalla de los jugadores, pero los datos viajan por la sala como el resto: no es privacidad real frente a alguien con conocimientos técnicos.
 - Los jugadores no pueden editar la ficha de otros, y el GM ve las fichas pero no las modifica desde la extensión.
-- Alguien con conocimientos técnicos podría enviar mensajes falsos o leer fichas ocultas (ver [sección 12](#12-dónde-se-guardan-los-datos-y-privacidad)).
 - Hacen falta navegadores actuales; las fuentes (Bangers y Oswald) se cargan desde Google Fonts y, si no cargan, se usan tipografías de reemplazo.
