@@ -3,8 +3,8 @@
 <head><meta charset="utf-8"><title>Ficha - segundo plano</title></head>
 <body>
 <script type="module">
-import OBR from "https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm";
-import { mergeDefs, normS, statusApply, statusTick } from "./estados.js";
+import OBR, { buildImage } from "https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm";
+import { mergeDefs, normS, statusApply, statusTick, pngSrc } from "./estados.js";
 
 const SRC = "com.advelas.donesowl";
 const CH = SRC + "/evento", ROOMK = SRC + "/cola", COMBK = SRC + "/combate", MODAL = SRC + "/prompt";
@@ -29,6 +29,74 @@ const writeQ = q => OBR.room.setMetadata({ [ROOMK]: { q } });
 const readS = async () => normS((await OBR.room.getMetadata())[STK]);
 const writeS = l => OBR.room.setMetadata({ [STK]: { list: l } });
 const readDefs = async () => mergeDefs((await OBR.room.getMetadata())[DEFK]);
+
+/* ---------- Estados dibujados sobre el token (solo el GM escribe en el mapa) ---------- */
+const ICONK = SRC + "/estado-icono";
+/* Caja del token en el mapa (px del mapa): esquina superior izquierda, ancho y alto */
+function tokenBox(tok, dpi){
+  const k = dpi / tok.grid.dpi, sx = tok.scale?.x ?? 1, sy = tok.scale?.y ?? 1;
+  return { left: tok.position.x - tok.grid.offset.x * k * sx, top: tok.position.y - tok.grid.offset.y * k * sy,
+           w: tok.image.width * k * sx, h: tok.image.height * k * sy };
+}
+async function syncMapIcons(){
+  try {
+    if (!(await isGM()) || !(await OBR.scene.isReady())) return;
+    const md = await OBR.room.getMetadata();
+    const c = normC(md[COMBK]), L = normS(md[STK]), defs = mergeDefs(md[DEFK]);
+    const dpi = await OBR.scene.grid.getDpi();
+    const tokens = c.list.length ? await OBR.scene.items.getItems(c.list.map(e => e.id)) : [];
+    const wanted = [];
+    for (const tok of tokens){
+      if (!tok.image || !tok.grid) continue;
+      const mine = L.filter(x => x.t === tok.id).map(x => ({ x, d: defs.find(d => d.id === x.s) })).filter(o => o.d && !o.d.off);
+      if (!mine.length) continue;
+      const g = tokenBox(tok, dpi);
+      const per = Math.max(5, Math.ceil(Math.sqrt(mine.length)));      // mínimo 5 íconos por lado
+      const sz = Math.min(g.w, g.h) / per;
+      mine.forEach((o, i) => wanted.push({
+        tok: tok.id, def: o.d, sz,
+        x: Math.round(g.left + sz * ((i % per) + 0.5)), y: Math.round(g.top + sz * (Math.floor(i / per) + 0.5))
+      }));
+    }
+    const key = w => `${w.tok}|${w.def.id}|${w.x}|${w.y}|${Math.round(w.sz)}`;
+    const old = await OBR.scene.items.getItems(i => i.metadata[ICONK] !== undefined);
+    if (wanted.map(key).sort().join("\n") === old.map(i => i.metadata[ICONK].k).sort().join("\n")) return;   // nada cambió
+    if (old.length) await OBR.scene.items.deleteItems(old.map(i => i.id));
+    if (!wanted.length) return;
+    await OBR.scene.items.addItems(wanted.map(w =>
+      buildImage({ width: 128, height: 128, url: new URL(pngSrc(w.def), location.href).href, mime: w.def.mime || "image/png" },
+                 { dpi: 128 * dpi / w.sz, offset: { x: 64, y: 64 } })
+        .position({ x: w.x, y: w.y }).attachedTo(w.tok).layer("ATTACHMENT").locked(true).disableHit(true)
+        .name(w.def.name).metadata({ [ICONK]: { k: key(w) } }).build()));
+  } catch(e){ /* sin escena lista: se reintenta en el próximo cambio */ }
+}
+
+/* ---------- Panel con los estados de un token (aparece encima de él) ---------- */
+const PANEL = SRC + "/panel-estados";
+let lastSel = "";
+async function closePanel(){ try { await OBR.popover.close(PANEL); } catch(e){} }
+async function showStatusPanel(tokId){
+  try {
+    if (!(await OBR.scene.isReady())) return;
+    const md = await OBR.room.getMetadata();
+    const defs = mergeDefs(md[DEFK]);
+    const mine = normS(md[STK]).filter(x => x.t === tokId).map(x => defs.find(d => d.id === x.s)).filter(d => d && !d.off);
+    if (!mine.length){ await closePanel(); return; }
+    const [tok] = await OBR.scene.items.getItems([tokId]);
+    if (!tok || !tok.image || !tok.grid) return;
+    const g = tokenBox(tok, await OBR.scene.grid.getDpi());
+    const pt = await OBR.viewport.transformPoint({ x: g.left + g.w / 2, y: g.top });
+    const height = Math.max(110, Math.min(440, 52 + mine.reduce((a, d) => a + 40 + Math.ceil(d.desc.length / 34) * 17, 0)));
+    const url = new URL("tooltip.html", location.href); url.searchParams.set("t", tokId);
+    await closePanel();
+    await OBR.popover.open({
+      id: PANEL, url: url.href, width: 300, height,
+      anchorReference: "POSITION", anchorPosition: { left: Math.round(pt.x), top: Math.round(pt.y) },
+      anchorOrigin: { horizontal: "CENTER", vertical: "TOP" }, transformOrigin: { horizontal: "CENTER", vertical: "BOTTOM" },
+      disableClickAway: true
+    });
+  } catch(e){ /* sin escena lista */ }
+}
 
 /* ---------- Enfrentamiento: iniciativa, turno y ciclo ---------- */
 function normC(c){
@@ -150,7 +218,7 @@ function itemEntry(item, sheet, ownerId){
   const img = item.image?.url;
   return {
     id: item.id,
-    name: (sheet?.name || "").trim() || item.name || item.text?.plainText || "Token",
+    name: (item.text?.plainText || "").trim() || (sheet?.name || "").trim() || item.name || "Token",   // primero la etiqueta del token
     img: typeof img === "string" && img.startsWith("https://") ? img : "",
     owner: ownerId
   };
@@ -233,6 +301,26 @@ OBR.onReady(async () => {
     OBR.notification.show("Dice+ no pudo hacer la tirada: " + d.error, "ERROR");
   });
 
+  /* Ver los estados de un token: clic derecho, o simplemente seleccionarlo */
+  OBR.contextMenu.create({
+    id: SRC + "/ver-estados",
+    icons: [{ icon: new URL("ver-estados.svg", location.href).href, label: "Ver estados", filter }],
+    onClick: ctx => { if (ctx.items[0]) showStatusPanel(ctx.items[0].id); }
+  });
+  OBR.player.onChange(p => {
+    const sel = p.selection || [], key = sel.join(",");
+    if (key === lastSel) return;
+    lastSel = key;
+    if (sel.length === 1) showStatusPanel(sel[0]); else closePanel();
+  });
+
+  /* Los estados se dibujan sobre cada token (solo el GM escribe en el mapa) */
+  let mapT = 0;
+  const scheduleMap = () => { clearTimeout(mapT); mapT = setTimeout(() => run(syncMapIcons), 300); };
+  OBR.room.onMetadataChange(scheduleMap);
+  OBR.scene.onReadyChange(ready => { if (ready) scheduleMap(); });
+  scheduleMap();
+
   /* Aviso de turno para todos */
   let lastTurn = normC((await OBR.room.getMetadata())[COMBK]).turn;
   OBR.room.onMetadataChange(md => {
@@ -292,7 +380,7 @@ OBR.onReady(async () => {
     }
 
     else if (d.type === "status" && typeof d.op === "string") {
-      if (d.op === "apply" && typeof d.stname === "string") {
+      if (d.op === "apply" && typeof d.stname === "string" && d.stname) {   // los estados colocados los ve toda la sala
         OBR.notification.show(String(d.sname || "?").slice(0, 30) + " aplicó " + d.stname.slice(0, 30) + " a " + String(d.tname || "?").slice(0, 30), "INFO");
       }
       const privileged = ["remove", "dec", "setdur"].includes(d.op);
@@ -304,6 +392,7 @@ OBR.onReady(async () => {
           const c = await readC();
           const def = (await readDefs()).find(x => x.id === d.state && !x.off);
           if (!def || !c.list.some(x => x.id === d.target) || !c.list.some(x => x.id === d.src)) return;
+          if (def.priv && !(await senderIsGM(ev))) return;               // los estados privados solo los pone el GM
           L = statusApply(L, def, d.target, d.src);
         } else if (d.op === "remove"){
           L = L.filter(x => !(x.t === d.target && x.s === d.state));

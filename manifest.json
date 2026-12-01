@@ -1,11 +1,11 @@
 {
   "name": "Ficha de personaje",
-  "version": "1.3.0",
+  "version": "1.6.0",
   "manifest_version": 1,
-  "description": "Gestor de personajes para el sistema Dones",
+  "description": "Controla resistencias y salud de tu personaje.",
   "author": "advelas",
   "action": {
-    "title": "¡Dones!",
+    "title": "Ficha",
     "icon": "https://advelas.github.io/donesowl/icon.svg",
     "popover": "https://advelas.github.io/donesowl/index.html",
     "width": 780,
