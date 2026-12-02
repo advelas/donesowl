@@ -3,8 +3,14 @@
 <head><meta charset="utf-8"><title>Ficha - segundo plano</title></head>
 <body>
 <script type="module">
-import OBR, { buildImage } from "https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm";
-import { mergeDefs, normS, statusApply, statusTick, pngSrc } from "./estados.js";
+import * as SDK from "https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm";
+const OBR = SDK.default, buildImage = SDK.buildImage;
+
+// Si estados.js falta o está desactualizado en el sitio, el menú de clic derecho y la iniciativa siguen funcionando
+const E = await import("./estados.js").catch(() => ({}));
+const { mergeDefs = () => [], normS = () => [], statusApply = L => L, statusTick = L => ({ L, gone: [] }) } = E;
+const iconSrc = E.iconSrc || (d => d.icon || (d.builtin ? `estados/${d.id}.svg` : "estados/_default.svg"));
+const iconMime = E.iconMime || (d => d.icon ? (d.mime || "image/png") : "image/svg+xml");
 
 const SRC = "com.advelas.donesowl";
 const CH = SRC + "/evento", ROOMK = SRC + "/cola", COMBK = SRC + "/combate", MODAL = SRC + "/prompt";
@@ -64,7 +70,7 @@ async function syncMapIcons(){
     if (old.length) await OBR.scene.items.deleteItems(old.map(i => i.id));
     if (!wanted.length) return;
     await OBR.scene.items.addItems(wanted.map(w =>
-      buildImage({ width: 128, height: 128, url: new URL(pngSrc(w.def), location.href).href, mime: w.def.mime || "image/png" },
+      buildImage({ width: 128, height: 128, url: new URL(iconSrc(w.def), location.href).href, mime: iconMime(w.def) },
                  { dpi: 128 * dpi / w.sz, offset: { x: 64, y: 64 } })
         .position({ x: w.x, y: w.y }).attachedTo(w.tok).layer("ATTACHMENT").locked(true).disableHit(true)
         .name(w.def.name).metadata({ [ICONK]: { k: key(w) } }).build()));
@@ -275,16 +281,18 @@ OBR.onReady(async () => {
   const myId = await OBR.player.getId();
 
   /* Menú del botón derecho sobre un token */
-  const filter = { every: [{ key: "layer", value: "CHARACTER" }], max: 1 };
+  const filter = { every: [{ key: "type", value: "IMAGE" }],
+    some: [{ key: "layer", value: "CHARACTER" }, { key: "layer", value: "MOUNT" }, { key: "layer", value: "PROP" }], max: 1 };
+  const fail = what => e => OBR.notification.show(what + ": " + (e?.message || e), "ERROR");
   OBR.contextMenu.create({
     id: SRC + "/init-add",
     icons: [{ icon: new URL("init-add.svg", location.href).href, label: "Añadir a iniciativa", filter }],
-    onClick: ctx => { if (ctx.items[0]) openPrompt(ctx.items[0]); }
+    onClick: ctx => { if (ctx.items[0]) openPrompt(ctx.items[0]).catch(fail("No se pudo abrir la ventana de iniciativa")); }
   });
   OBR.contextMenu.create({
     id: SRC + "/init-roll",
     icons: [{ icon: new URL("init-roll.svg", location.href).href, label: "Tirada de iniciativa", filter }],
-    onClick: ctx => { if (ctx.items[0]) rollInitiative(ctx.items[0]); }
+    onClick: ctx => { if (ctx.items[0]) rollInitiative(ctx.items[0]).catch(fail("No se pudo hacer la tirada de iniciativa")); }
   });
 
   /* El resultado de Dice+ pasa a ser el valor de iniciativa */
@@ -305,7 +313,7 @@ OBR.onReady(async () => {
   OBR.contextMenu.create({
     id: SRC + "/ver-estados",
     icons: [{ icon: new URL("ver-estados.svg", location.href).href, label: "Ver estados", filter }],
-    onClick: ctx => { if (ctx.items[0]) showStatusPanel(ctx.items[0].id); }
+    onClick: ctx => { if (ctx.items[0]) showStatusPanel(ctx.items[0].id).catch(fail("No se pudo abrir el panel de estados")); }
   });
   OBR.player.onChange(p => {
     const sel = p.selection || [], key = sel.join(",");

@@ -62,7 +62,7 @@ export function mergeDefs(stored){
     const stack = "stack" in o ? !!o.stack : b.stack;
     const dur = "dur" in o ? (o.dur === null ? null : clampN(o.dur, 1, 99)) : b.dur;
     const max = stack ? (clampN("max" in o ? o.max : b.max, 1, 99) ?? 3) : 1;
-    return { ...b, dur, stack, max, off: !!o.off, builtin: true, icon: "" };
+    return { ...b, dur, stack, max, off: !!o.off, builtin: true, icon: "", mime: "image/svg+xml", priv: false };
   });
   const custom = Array.isArray(stored?.custom) ? stored.custom : [];
   for (const c of custom.slice(0, 60)){
@@ -72,11 +72,15 @@ export function mergeDefs(stored){
       id: c.id, name: String(c.name ?? "").slice(0, 30) || "Estado", tier: clampN(c.tier, 1, 4) ?? 3,
       dur: c.dur === null || c.dur === undefined ? null : clampN(c.dur, 1, 99),
       stack, max: stack ? (clampN(c.max, 1, 99) ?? 3) : 1,
-      desc: String(c.desc ?? "").slice(0, 300), icon: okIcon(c.icon) ? c.icon : "", builtin: false, off: false
+      desc: String(c.desc ?? "").slice(0, 300), icon: okIcon(c.icon) ? c.icon : "", builtin: false, off: false,
+      mime: /^image\/[a-z0-9.+-]{1,30}$/.test(c.mime ?? "") ? c.mime : "image/png",
+      priv: c.priv !== false          // los estados del GM son privados salvo que él diga lo contrario
     });
   }
   return out;
 }
+/* Tipo de imagen del ícono (se usa al dibujarlo sobre el token) */
+export const iconMime = d => d.icon ? (d.mime || "image/png") : "image/svg+xml";
 export const iconSrc = d => d.icon || (d.builtin ? `estados/${d.id}.svg` : "estados/_default.svg");
 
 /* Instancias de estados puestos en el combate: { t: objetivo, s: estado, n: stacks, d: ciclos restantes (null = variable), src: quien lo puso } */
