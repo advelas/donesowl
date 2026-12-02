@@ -79,7 +79,6 @@ async function syncMapIcons(){
 
 /* ---------- Panel con los estados de un token (aparece encima de él) ---------- */
 const PANEL = SRC + "/panel-estados";
-let lastSel = "";
 async function closePanel(){ try { await OBR.popover.close(PANEL); } catch(e){} }
 async function showStatusPanel(tokId){
   try {
@@ -280,20 +279,23 @@ async function openPrompt(item){
 OBR.onReady(async () => {
   const myId = await OBR.player.getId();
 
-  /* Menú del botón derecho sobre un token */
-  const filter = { every: [{ key: "type", value: "IMAGE" }],
-    some: [{ key: "layer", value: "CHARACTER" }, { key: "layer", value: "MOUNT" }, { key: "layer", value: "PROP" }], max: 1 };
+  /* Menú del botón derecho sobre un token: un grupo de menús por capa, cada uno con el filtro simple de siempre */
   const fail = what => e => OBR.notification.show(what + ": " + (e?.message || e), "ERROR");
-  OBR.contextMenu.create({
-    id: SRC + "/init-add",
-    icons: [{ icon: new URL("init-add.svg", location.href).href, label: "Añadir a iniciativa", filter }],
-    onClick: ctx => { if (ctx.items[0]) openPrompt(ctx.items[0]).catch(fail("No se pudo abrir la ventana de iniciativa")); }
-  });
-  OBR.contextMenu.create({
-    id: SRC + "/init-roll",
-    icons: [{ icon: new URL("init-roll.svg", location.href).href, label: "Tirada de iniciativa", filter }],
-    onClick: ctx => { if (ctx.items[0]) rollInitiative(ctx.items[0]).catch(fail("No se pudo hacer la tirada de iniciativa")); }
-  });
+  const MENUS = [
+    ["init-add", "Añadir a iniciativa", it => openPrompt(it), "No se pudo abrir la ventana de iniciativa"],
+    ["init-roll", "Tirada de iniciativa", it => rollInitiative(it), "No se pudo hacer la tirada de iniciativa"],
+    ["ver-estados", "Ver estados", it => showStatusPanel(it.id), "No se pudo abrir el panel de estados"],
+  ];
+  for (const [layer, sfx] of [["CHARACTER", ""], ["MOUNT", "-mount"], ["PROP", "-prop"]]){
+    const filter = { every: [{ key: "layer", value: layer }], max: 1 };
+    for (const [id, label, act, err] of MENUS){
+      OBR.contextMenu.create({
+        id: SRC + "/" + id + sfx,
+        icons: [{ icon: new URL(id + ".svg", location.href).href, label, filter }],
+        onClick: ctx => { if (ctx.items[0]) Promise.resolve(act(ctx.items[0])).catch(fail(err)); }
+      });
+    }
+  }
 
   /* El resultado de Dice+ pasa a ser el valor de iniciativa */
   OBR.broadcast.onMessage(SRC + "/roll-result", ev => {
@@ -307,19 +309,6 @@ OBR.onReady(async () => {
     const d = ev.data;
     if (!d || !pending.delete(d.rollId)) return;
     OBR.notification.show("Dice+ no pudo hacer la tirada: " + d.error, "ERROR");
-  });
-
-  /* Ver los estados de un token: clic derecho, o simplemente seleccionarlo */
-  OBR.contextMenu.create({
-    id: SRC + "/ver-estados",
-    icons: [{ icon: new URL("ver-estados.svg", location.href).href, label: "Ver estados", filter }],
-    onClick: ctx => { if (ctx.items[0]) showStatusPanel(ctx.items[0].id).catch(fail("No se pudo abrir el panel de estados")); }
-  });
-  OBR.player.onChange(p => {
-    const sel = p.selection || [], key = sel.join(",");
-    if (key === lastSel) return;
-    lastSel = key;
-    if (sel.length === 1) showStatusPanel(sel[0]); else closePanel();
   });
 
   /* Los estados se dibujan sobre cada token (solo el GM escribe en el mapa) */
