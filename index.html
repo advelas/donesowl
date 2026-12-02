@@ -290,7 +290,9 @@ input[type=color]{border:2px solid var(--ink);border-radius:6px;width:28px;heigh
 <div id="msg" aria-live="polite"></div>
 
 <script type="module">
-import { TIER_COLOR, mergeDefs, iconSrc, normS, okIcon } from "./estados.js";
+// Si estados.js falta en el sitio, el resto de la extensión sigue funcionando (sin estados)
+const E = await import("./estados.js").catch(() => ({}));
+const { TIER_COLOR = {}, mergeDefs = () => [], iconSrc = () => "", normS = () => [], okIcon = () => false } = E;
 const DEFAULT = () => ({
   name: "",
   share: true,
