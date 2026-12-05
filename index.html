@@ -4,6 +4,24 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ficha de personaje</title>
+<script>
+/* Owlbear avisa "listo" una sola vez, al cargar la página. Se guarda aquí desde el principio por si el SDK tarda en cargarse. */
+(function(){
+  var T0 = Date.now();
+  window.__diag = function(tag, msg){
+    try { var k = "ficha-diag", a = JSON.parse(localStorage.getItem(k) || "[]"); a.push([new Date().toISOString().slice(11, 23), tag, msg]); localStorage.setItem(k, JSON.stringify(a.slice(-60))); } catch(e){}
+  };
+  window.__obrReady = null;
+  window.addEventListener("message", function(e){
+    var m = e.data;
+    if (m && m.id === "OBR_READY" && !window.__obrReady){
+      window.__obrReady = { data: m, origin: e.origin, t: Date.now() - T0 };
+      window.__diag("página", "aviso de listo recibido a los " + (Date.now() - T0) + " ms");
+    }
+  });
+  window.__diag("página", "carga " + location.pathname + location.search.replace(/obrref=[^&]*/, "obrref=…"));
+})();
+</script>
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="shortcut icon" href="favicon.ico">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -294,6 +312,18 @@ body.float.min{padding:0;overflow:hidden}
 body.float.min #fbar{margin:0}
 body.float.min > *:not(#fbar){display:none!important}
 #btnFloat{width:36px;height:32px;padding:0;font-size:16px}
+body.resizing{user-select:none;cursor:nwse-resize}
+.rz{position:fixed;z-index:9;touch-action:none}
+.rz-e{top:34px;right:0;bottom:18px;width:6px;cursor:ew-resize}
+.rz-s{left:0;right:18px;bottom:0;height:6px;cursor:ns-resize}
+.rz-se{right:0;bottom:0;width:18px;height:18px;cursor:nwse-resize;background:linear-gradient(135deg,transparent 0 45%,#161616 45% 52%,transparent 52% 62%,#161616 62% 69%,transparent 69% 79%,#161616 79% 86%,transparent 86%);opacity:.55;border-bottom-right-radius:4px}
+.rz-se:hover{opacity:1}
+body.float.min .rz{display:none}
+#conn{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#fff1ad;border:2px solid var(--ink);border-radius:10px;padding:8px 10px;font:500 13px var(--f-label)}
+#conn span{flex:1;min-width:180px}
+#diagfoot{display:flex;flex-wrap:wrap;gap:6px;align-items:flex-start;opacity:.85}
+#diagfoot button{padding:2px 8px;font-size:11px}
+#diag{flex-basis:100%;max-height:220px;overflow:auto;margin:0;padding:8px;background:#fff;border:2px solid var(--ink);border-radius:8px;font:11px/1.35 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-all}
 </style>
 </head>
 <body>
@@ -304,6 +334,10 @@ body.float.min > *:not(#fbar){display:none!important}
   <button data-f="dock" title="Acoplar a la barra de Owlbear" aria-label="Acoplar a la barra">⇱</button>
   <button data-f="close" title="Cerrar" aria-label="Cerrar">✕</button>
 </div>
+<div class="rz rz-e" data-rz="e" hidden></div>
+<div class="rz rz-s" data-rz="s" hidden></div>
+<div class="rz rz-se" data-rz="se" hidden title="Arrastra para cambiar el tamaño"></div>
+<div id="conn" hidden><span></span><button id="btnRetry">Reintentar</button></div>
 <div class="topbar"><img class="logo" src="logo.png" alt="DONES"><nav class="tabs"><button id="tabMine" class="on">Mi ficha</button><button id="tabParty">Party</button><button id="tabCombat">Enfrentamiento</button></nav><div class="sheet-title">Hoja de personaje</div><button id="btnFloat" title="Abrir como ventana flotante" aria-label="Ventana flotante">⧉</button></div>
 <div id="mine" class="view">
 <header>
@@ -328,6 +362,7 @@ body.float.min > *:not(#fbar){display:none!important}
 <div id="party" class="view" hidden></div>
 <div id="combat" class="view" hidden></div>
 <div id="msg" aria-live="polite"></div>
+<div id="diagfoot"><button id="btnDiag">Diagnóstico</button><button id="btnCopy" hidden>Copiar</button><pre id="diag" hidden></pre></div>
 
 <script type="module">
 // Si estados.js falta en el sitio, el resto de la extensión sigue funcionando (sin estados)
@@ -1341,7 +1376,7 @@ const readFloat = () => { try { return JSON.parse(localStorage.getItem(FKEY)) ||
 const writeFloat = st => { try { localStorage.setItem(FKEY, JSON.stringify(st)); } catch(e){} };
 const applyMin = () => document.body.classList.toggle("min", FLOAT && !!readFloat().min);
 const fsend = d => OBR && OBR.broadcast.sendMessage(CH, { type:"float", ...d }, { destination:"ALL" });
-if (FLOAT){ document.body.classList.add("float"); $("#fbar").hidden = false; $("#btnFloat").hidden = true; applyMin(); }
+if (FLOAT){ document.body.classList.add("float"); $("#fbar").hidden = false; $("#btnFloat").hidden = true; document.querySelectorAll(".rz").forEach(el => { el.hidden = false; }); applyMin(); }
 window.addEventListener("storage", e => { if (e.key === FKEY) applyMin(); });
 $("#btnFloat").onclick = () => { if (OBR) fsend({ op:"open" }); else msg("La ventana flotante solo funciona dentro de Owlbear."); };
 
@@ -1371,6 +1406,35 @@ $("#fbar").addEventListener("pointerup", e => {
   if (Math.abs(dx) + Math.abs(dy) > 6) fsend({ op:"move", dx, dy });
 });
 $("#fbar").addEventListener("pointercancel", () => { fdrag = null; $("#fbar").classList.remove("drag"); });
+
+/* Cambiar el tamaño a mano: bordes derecho e inferior y esquina (la ventana crece hacia la derecha y hacia abajo, en vivo) */
+const RZMIN = [340, 260];
+let rz = null, rzRaf = 0;
+const rzClamp = (v, lo, hi) => Math.max(lo, Math.min(Math.max(lo, hi), v));
+document.querySelectorAll(".rz").forEach(el => {
+  el.addEventListener("pointerdown", e => {
+    if (!OBR) return;
+    e.preventDefault(); el.setPointerCapture(e.pointerId);
+    rz = { k:el.dataset.rz, x:e.screenX, y:e.screenY, w:innerWidth, h:innerHeight, nw:innerWidth, nh:innerHeight };
+    document.body.classList.add("resizing");
+  });
+  el.addEventListener("pointermove", e => {
+    if (!rz) return;
+    rz.nw = rz.k.includes("e") ? rzClamp(rz.w + e.screenX - rz.x, RZMIN[0], screen.availWidth - 20) : rz.w;
+    rz.nh = rz.k.includes("s") ? rzClamp(rz.h + e.screenY - rz.y, RZMIN[1], screen.availHeight - 20) : rz.h;
+    if (!rzRaf) rzRaf = requestAnimationFrame(() => {
+      rzRaf = 0; if (!rz) return;
+      OBR.popover.setWidth(FLOATID, Math.round(rz.nw)); OBR.popover.setHeight(FLOATID, Math.round(rz.nh));
+    });
+  });
+  const end = () => {
+    if (!rz) return;
+    const st = readFloat(); st.w = Math.round(rz.nw); st.h = Math.round(rz.nh); st.min = false; writeFloat(st);
+    OBR.popover.setWidth(FLOATID, st.w); OBR.popover.setHeight(FLOATID, st.h);          // deja el tamaño final exacto
+    rz = null; document.body.classList.remove("resizing");
+  };
+  el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
+});
 
 const savedTab = FLOAT ? localStorage.getItem("ficha-tab") : "";
 let curTab = ["mine", "party", "combat"].includes(savedTab) ? savedTab : "mine";
@@ -1415,12 +1479,55 @@ function applyRole(role){
   tab(isGM && curTab === "mine" ? "party" : curTab);
 }
 
+const SDK_URL = "https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm";
+const diag = m => window.__diag && window.__diag(FLOAT ? "flotante" : "panel", m);
+
+function showConn(why){
+  $("#conn").hidden = false;
+  $("#conn span").textContent = "No se pudo conectar con Owlbear: " + why + ".";
+}
+$("#btnRetry").onclick = () => location.reload();
+
+function diagText(){
+  let log = []; try { log = JSON.parse(localStorage.getItem("ficha-diag") || "[]"); } catch(e){}
+  return [
+    "Ventana: " + (FLOAT ? "flotante" : "panel de la barra"),
+    "Conectado a Owlbear: " + (OBR ? "sí" : "no"),
+    "Rol: " + (OBR ? (isGM ? "GM" : "jugador") : "—"),
+    "Dirección: " + location.pathname + location.search.replace(/obrref=[^&]*/, "obrref=…"),
+    "obrref en la dirección: " + /obrref=/.test(location.search),
+    "Aviso de listo recibido: " + (window.__obrReady ? "sí, a los " + window.__obrReady.t + " ms" : "no"),
+    "Tamaño: " + innerWidth + "×" + innerHeight,
+    "", ...log.slice(-40).map(x => x.join("  "))
+  ].join("\n");
+}
+$("#btnDiag").onclick = () => {
+  const p = $("#diag"), show = p.hidden;
+  p.hidden = !show; $("#btnCopy").hidden = !show;
+  if (show) p.textContent = diagText();
+};
+$("#btnCopy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("#diag").textContent); msg("Diagnóstico copiado."); }
+  catch(e){ const r = document.createRange(); r.selectNodeContents($("#diag")); getSelection().removeAllRanges(); getSelection().addRange(r); msg("Selecciona el texto y cópialo con Ctrl+C."); }
+};
+
 async function init(){
+  const t0 = performance.now();
+  let avail = false, connFail = "";
   try {
-    const mod = await import("https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm");
+    const mod = await import(SDK_URL);
     const sdk = mod.default;
-    await new Promise((ok, no) => { sdk.onReady(ok); setTimeout(no, 2500); });
-    if (sdk.isAvailable){
+    avail = sdk.isAvailable;
+    diag(`SDK cargado en ${Math.round(performance.now() - t0)} ms · dentro de Owlbear: ${avail} · listo: ${sdk.isReady}`);
+    if (!avail) connFail = "la página no está dentro de Owlbear (falta obrref en la dirección)";
+    else {
+      // Owlbear avisa "listo" una sola vez, al cargar la página. Si el SDK terminó de cargar después, el aviso guardado se le reenvía
+      if (!sdk.isReady && window.__obrReady){
+        window.dispatchEvent(new MessageEvent("message", { data: window.__obrReady.data, origin: window.__obrReady.origin }));
+        diag("aviso de Owlbear reenviado al SDK");
+      }
+      await new Promise((ok, no) => { sdk.onReady(ok); setTimeout(() => no(new Error("Owlbear no respondió en 12 s")), 12000); });
+      diag("conectado");
       OBR = sdk;
       KEY = "ficha-personaje-v1:" + OBR.room.id;
       obfKey = "donesowl:" + OBR.room.id;
@@ -1437,10 +1544,22 @@ async function init(){
       });
       OBR.player.onChange(p => { if ((p.role === "GM") !== isGM) applyRole(p.role); });
       applyRole(await OBR.player.getRole());
+      diag("listo para usar");
     }
-  } catch(e){ /* fuera de Owlbear: funciona igual, sin party */ }
+  } catch(e){
+    connFail = String(e?.message || e);
+    diag("error: " + connFail);
+    if (avail){                                          // un reintento automático (como mucho una vez por minuto)
+      try {
+        const last = Number(sessionStorage.getItem("ficha-reload") || 0);
+        if (Date.now() - last > 60000){ sessionStorage.setItem("ficha-reload", String(Date.now())); diag("reintento automático"); location.reload(); return; }
+      } catch(_){}
+    }
+  }
+  if (connFail) showConn(connFail);
   load(); build(); share(); updateReact(); renderParty();
 }
+
 init();
 </script>
 </body>

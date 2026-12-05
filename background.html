@@ -17,6 +17,10 @@ const CH = SRC + "/evento", ROOMK = SRC + "/cola", COMBK = SRC + "/combate", MOD
 const STK = SRC + "/estados", DEFK = SRC + "/estados-def";
 const BASE_DICE = "3d10dl1dh1";
 
+/* Registro de diagnóstico compartido con el panel (botón "Diagnóstico") */
+const dg = m => { try { const k = "ficha-diag", a = JSON.parse(localStorage.getItem(k) || "[]"); a.push([new Date().toISOString().slice(11, 23), "segundo plano", m]); localStorage.setItem(k, JSON.stringify(a.slice(-60))); } catch(e){} };
+dg("carga");
+
 // Solo el GM escribe la cola y el enfrentamiento. Las operaciones se hacen una tras otra
 // para respetar el orden en que llegan los mensajes.
 let chain = Promise.resolve();
@@ -116,6 +120,7 @@ async function floatState(){
 }
 async function openFloat(){
   const st = await floatState(); st.open = true; writeF(st);
+  dg(`abre la ventana flotante en (${Math.round(st.left)}, ${Math.round(st.top)}) ${st.min ? "minimizada" : st.w + "x" + st.h}`);
   await OBR.popover.open({
     id: FLOAT, url: new URL("index.html?float=1", location.href).href,
     width: st.min ? FMINW : st.w, height: st.min ? FMINH : st.h,
@@ -317,6 +322,7 @@ async function openPrompt(item){
 
 OBR.onReady(async () => {
   const myId = await OBR.player.getId();
+  dg("listo");
 
   /* Menú del botón derecho sobre un token: un grupo de menús por capa, cada uno con el filtro simple de siempre */
   const fail = what => e => OBR.notification.show(what + ": " + (e?.message || e), "ERROR");
@@ -358,7 +364,7 @@ OBR.onReady(async () => {
   scheduleMap();
 
   /* Ventana flotante: se reabre sola si estaba abierta, y el ícono de la barra la trae de vuelta */
-  floatState().then(st => { if (st.open) openFloat().catch(() => {}); }).catch(() => {});
+  floatState().then(st => { if (st.open) openFloat().catch(e => dg("no se pudo reabrir: " + (e?.message || e))); }).catch(() => {});
   OBR.action.onOpenChange(async open => {
     if (!open) return;
     const st = readF();
@@ -437,9 +443,9 @@ OBR.onReady(async () => {
           const st = await floatState(), vw = await OBR.viewport.getWidth(), vh = await OBR.viewport.getHeight();
           st.left = clampF(st.left + (Number(d.dx) || 0), 0, vw - 120);
           st.top = clampF(st.top + (Number(d.dy) || 0), 0, vh - FMINH);
-          writeF(st); await openFloat();
+          writeF(st); dg(`mover ${Math.round(Number(d.dx) || 0)}, ${Math.round(Number(d.dy) || 0)}`); await openFloat();
         }
-      } catch(e){ OBR.notification.show("Ventana flotante: " + (e?.message || e), "ERROR"); }
+      } catch(e){ dg("error en la ventana flotante: " + (e?.message || e)); OBR.notification.show("Ventana flotante: " + (e?.message || e), "ERROR"); }
     }
 
     else if (d.type === "status-note" && typeof d.text === "string") {
