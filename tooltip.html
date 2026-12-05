@@ -44,7 +44,7 @@ function render(md){
     const src = who(x.src);
     h += `<div class="st" style="--c:${TIER_COLOR[d.tier] || "#ccc"}"><div class="ic"><img src="${esc(iconSrc(d))}" alt="" onerror="this.onerror=null;this.src='estados/_default.svg'"></div>`
       + `<div><div class="nm">${esc(d.name)}${x.n > 1 ? ` ×${x.n}` : ""}</div>`
-      + `<div class="meta">${dur}${src ? " · lo puso " + esc(src) : ""}</div><p class="ds">${esc(d.desc || "")}</p></div></div>`;
+      + `<div class="meta">${dur}${x.auto ? " · automático: sin reacción" : src ? " · lo puso " + esc(src) : ""}</div><p class="ds">${esc(d.desc || "")}</p></div></div>`;
   }
   document.getElementById("box").innerHTML = h;
 }

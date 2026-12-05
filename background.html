@@ -64,7 +64,7 @@ async function syncMapIcons(){
         x: Math.round(g.left + sz * ((i % per) + 0.5)), y: Math.round(g.top + sz * (Math.floor(i / per) + 0.5))
       }));
     }
-    const key = w => `${w.tok}|${w.def.id}|${w.x}|${w.y}|${Math.round(w.sz)}`;
+    const key = w => `${w.tok}|${w.def.id}|${w.x}|${w.y}|${Math.round(w.sz)}|${w.def.icon || ""}`;
     const old = await OBR.scene.items.getItems(i => i.metadata[ICONK] !== undefined);
     if (wanted.map(key).sort().join("\n") === old.map(i => i.metadata[ICONK].k).sort().join("\n")) return;   // nada cambió
     if (old.length) await OBR.scene.items.deleteItems(old.map(i => i.id));
@@ -101,6 +101,28 @@ async function showStatusPanel(tokId){
       disableClickAway: true
     });
   } catch(e){ /* sin escena lista */ }
+}
+
+/* ---------- Ventana flotante (popover sin anclar a la barra) ---------- */
+const FLOAT = SRC + "/ventana", FKEY = "ficha-float", FMINW = 260, FMINH = 44;
+const readF = () => { try { return JSON.parse(localStorage.getItem(FKEY)) || {}; } catch(e){ return {}; } };
+const writeF = st => { try { localStorage.setItem(FKEY, JSON.stringify(st)); } catch(e){} };
+const clampF = (v, lo, hi) => Math.max(lo, Math.min(Math.max(lo, hi), v));
+async function floatState(){
+  const st = readF(), vw = await OBR.viewport.getWidth();
+  const w = Number(st.w) || 460, h = Number(st.h) || 620;
+  return { ...st, w, h, min: !!st.min, open: !!st.open,
+    left: Number.isFinite(st.left) ? st.left : Math.max(16, vw - w - 24), top: Number.isFinite(st.top) ? st.top : 90 };
+}
+async function openFloat(){
+  const st = await floatState(); st.open = true; writeF(st);
+  await OBR.popover.open({
+    id: FLOAT, url: new URL("index.html?float=1", location.href).href,
+    width: st.min ? FMINW : st.w, height: st.min ? FMINH : st.h,
+    anchorReference: "POSITION", anchorPosition: { left: Math.round(st.left), top: Math.round(st.top) },
+    anchorOrigin: { horizontal: "LEFT", vertical: "TOP" }, transformOrigin: { horizontal: "LEFT", vertical: "TOP" },
+    disableClickAway: true, marginThreshold: 0
+  });
 }
 
 /* ---------- Enfrentamiento: iniciativa, turno y ciclo ---------- */
@@ -183,6 +205,23 @@ async function tickStatuses(c, e){
     const txt = gone.map(g => (defs.find(d => d.id === g.s)?.name || g.s) + " en " + (c.list.find(x => x.id === g.t)?.name || "?")).join(", ");
     send({ type: "status-note", text: "Terminó: " + txt });
   }
+}
+
+/* "Desprevenido" automático: quien no tiene reacción (la usó, o aún no empezó su turno en el ciclo 1) queda Desprevenido
+   hasta que la recupera. Solo se quitan los que puso el sistema, nunca los que puso el GM a mano. */
+async function reconcileDesprevenido(){
+  const c = await readC(), q = await readQ();
+  const def = (await readDefs()).find(d => d.id === "desprevenido");
+  if (!def || def.off) return;
+  const sinReaccion = new Set([...c.locked, ...q.map(r => r.id)]);
+  let L = await readS(), changed = false;
+  for (const e of c.list){
+    const has = L.find(x => x.t === e.id && x.s === "desprevenido");
+    const want = !!e.owner && sinReaccion.has(e.owner);
+    if (want && !has){ L = [...L, { t: e.id, s: "desprevenido", n: 1, d: null, src: e.id, auto: true }]; changed = true; }
+    else if (!want && has && has.auto){ L = L.filter(x => x !== has); changed = true; }
+  }
+  if (changed) await writeS(L);
 }
 
 async function restoreReaction(c, before){
@@ -318,6 +357,19 @@ OBR.onReady(async () => {
   OBR.scene.onReadyChange(ready => { if (ready) scheduleMap(); });
   scheduleMap();
 
+  /* Ventana flotante: se reabre sola si estaba abierta, y el ícono de la barra la trae de vuelta */
+  floatState().then(st => { if (st.open) openFloat().catch(() => {}); }).catch(() => {});
+  OBR.action.onOpenChange(async open => {
+    if (!open) return;
+    const st = readF();
+    if (!st.open) return;
+    await OBR.action.close();
+    if (st.min){                                      // minimizada: se restaura
+      st.min = false; writeF(st);
+      await OBR.popover.setWidth(FLOAT, Number(st.w) || 460); await OBR.popover.setHeight(FLOAT, Number(st.h) || 620);
+    }
+  });
+
   /* Aviso de turno para todos */
   let lastTurn = normC((await OBR.room.getMetadata())[COMBK]).turn;
   OBR.room.onMetadataChange(md => {
@@ -346,12 +398,13 @@ OBR.onReady(async () => {
         if (q.some(e => e.id === d.id)) return;
         q.push({ id: d.id, name, done: false });
         await writeQ(q);
+        await reconcileDesprevenido();
       });
     }
 
     else if (d.type === "reset") {
       OBR.notification.show("Nuevo ciclo: reacciones restauradas", "SUCCESS");
-      run(async () => { if (await isGM()) await writeQ([]); });
+      run(async () => { if (await isGM()){ await writeQ([]); await reconcileDesprevenido(); } });
     }
 
     else if (d.type === "op" && typeof d.id === "string") {
@@ -365,11 +418,28 @@ OBR.onReady(async () => {
         else if (d.op === "return") q = q.filter(e => e.id !== d.id);
         else return;
         await writeQ(q);
+        await reconcileDesprevenido();
       });
     }
 
     else if (d.type === "react-refresh" && d.id === myId) {
       OBR.notification.show("Tu reacción está disponible: empezó tu turno", "SUCCESS");
+    }
+
+    else if (d.type === "float" && typeof d.op === "string") {
+      if (ev.connectionId !== (await OBR.player.getConnectionId())) return;       // solo el propio navegador
+      try {
+        if (d.op === "open"){ try { await OBR.action.close(); } catch(e){} await openFloat(); }
+        else if (d.op === "dock"){
+          const st = await floatState(); st.open = false; writeF(st);
+          await OBR.popover.close(FLOAT); await OBR.action.open();
+        } else if (d.op === "move"){
+          const st = await floatState(), vw = await OBR.viewport.getWidth(), vh = await OBR.viewport.getHeight();
+          st.left = clampF(st.left + (Number(d.dx) || 0), 0, vw - 120);
+          st.top = clampF(st.top + (Number(d.dy) || 0), 0, vh - FMINH);
+          writeF(st); await openFloat();
+        }
+      } catch(e){ OBR.notification.show("Ventana flotante: " + (e?.message || e), "ERROR"); }
     }
 
     else if (d.type === "status-note" && typeof d.text === "string") {
@@ -421,6 +491,7 @@ OBR.onReady(async () => {
           if (keep.length !== L.length) await writeS(keep);
         }
         if (d.op === "next" || d.op === "turnend" || d.op === "remove") await restoreReaction(c, before);
+        await reconcileDesprevenido();
       });
     }
   });

@@ -54,7 +54,7 @@ const clampN = (v, lo, hi) => { const n = Math.round(Number(v)); return Number.i
 export const okIcon = u => typeof u === "string" && /^https:\/\/[^\s"'()<>\\]{1,300}$/.test(u);
 
 /* Catálogo vigente = estados de fábrica + cambios del GM + estados creados por el GM.
-   stored = { over: { id: { dur, stack, max, off } }, custom: [ { id, name, tier, dur, stack, max, desc, icon } ] } */
+   stored = { over: { id: { name, tier, desc, icon, mime, dur, stack, max, off } }, custom: [ { id, name, tier, dur, stack, max, desc, icon } ] } */
 export function mergeDefs(stored){
   const over = stored && typeof stored.over === "object" && stored.over ? stored.over : {};
   const out = BUILTIN.map(b => {
@@ -62,7 +62,15 @@ export function mergeDefs(stored){
     const stack = "stack" in o ? !!o.stack : b.stack;
     const dur = "dur" in o ? (o.dur === null ? null : clampN(o.dur, 1, 99)) : b.dur;
     const max = stack ? (clampN("max" in o ? o.max : b.max, 1, 99) ?? 3) : 1;
-    return { ...b, dur, stack, max, off: !!o.off, builtin: true, icon: "", mime: "image/svg+xml", priv: false };
+    const icon = okIcon(o.icon) ? o.icon : "";
+    const txt = (v, fb, n) => typeof v === "string" && v.trim() ? v.trim().slice(0, n) : fb;
+    return {
+      ...b, name: txt(o.name, b.name, 30), tier: clampN("tier" in o ? o.tier : b.tier, 1, 4) ?? b.tier,
+      desc: "desc" in o ? String(o.desc ?? "").slice(0, 300) : b.desc,
+      dur, stack, max, off: !!o.off, builtin: true, priv: false,
+      icon, mime: icon ? (/^image\/[a-z0-9.+-]{1,30}$/.test(o.mime ?? "") ? o.mime : "image/png") : "image/svg+xml",
+      mod: ["name", "tier", "desc", "icon", "dur", "stack", "max"].some(k => k in o)      // tiene cambios del GM
+    };
   });
   const custom = Array.isArray(stored?.custom) ? stored.custom : [];
   for (const c of custom.slice(0, 60)){
@@ -88,14 +96,14 @@ export function normS(s){
   const l = s?.list;
   return Array.isArray(l) ? l.filter(x => x && typeof x.t === "string" && typeof x.s === "string").map(x => ({
     t: x.t, s: x.s, n: clampN(x.n, 1, 99) ?? 1,
-    d: x.d === null || x.d === undefined ? null : (clampN(x.d, 1, 99) ?? 1), src: String(x.src ?? "")
+    d: x.d === null || x.d === undefined ? null : (clampN(x.d, 1, 99) ?? 1), src: String(x.src ?? ""), auto: !!x.auto
   })) : [];
 }
 export function statusApply(L, def, tId, sId){
   const i = L.findIndex(x => x.t === tId && x.s === def.id);
   if (i >= 0){
     const o = L[i], out = [...L];
-    out[i] = { ...o, n: def.stack ? Math.min(def.max, o.n + 1) : 1, d: def.dur, src: sId };
+    out[i] = { ...o, n: def.stack ? Math.min(def.max, o.n + 1) : 1, d: def.dur, src: sId, auto: false };   // un estado puesto a mano deja de ser automático
     return out;
   }
   return [...L, { t: tId, s: def.id, n: 1, d: def.dur, src: sId }];

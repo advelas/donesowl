@@ -261,10 +261,50 @@ input[type=color]{border:2px solid var(--ink);border-radius:6px;width:28px;heigh
 .adm .ar button{padding:3px 9px;font-size:12px}
 .stsearch{width:100%;margin-bottom:8px;padding:6px 10px;border:2px solid var(--ink);border-radius:8px;background:#fff;color:var(--ink);font:500 14px var(--f-label)}
 .sopt.priv{border-style:dashed}
+.react2{width:100%;padding:12px;font:600 17px var(--f-label);letter-spacing:.05em;background:var(--yellow);color:var(--ink)}
+.react2:hover:not(:disabled){background:#ffe27a}
+.react2:disabled{opacity:.6;cursor:not-allowed;background:#e8e4db}
+.mr-total{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:6px 0 2px}
+.mr-total span{font:500 13px var(--f-label);text-transform:uppercase;color:var(--muted)}
+.mr-total b{font:400 36px var(--f-head);color:var(--orange);text-shadow:1px 1px 0 rgba(0,0,0,.35)}
+.mr-break{font-size:12px;color:var(--muted);margin-bottom:8px}
+.mr-sel{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px}
+.mr-sel select{min-width:0;padding:6px;border:2px solid var(--ink);border-radius:8px;background:#fff;color:var(--ink);font:500 13px var(--f-label)}
+.mr-btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.mr-btns button{flex:1;min-width:76px;font-weight:600}
+.mr-btns .go{background:var(--orange)}
+.mr-btns .go:hover{background:#f57d3d}
+.mr-last{font-size:12px;margin-top:6px;word-break:break-word}
+.mr-mods{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
+.mr-mods label{display:flex;flex-direction:column;gap:2px;font:500 11px var(--f-label);text-transform:uppercase;color:var(--muted)}
+.mr-mods input{padding:6px 8px;border:2px solid var(--ink);border-radius:8px;background:#fff;color:var(--ink);font:500 14px var(--f-label)}
+.adm .ar.edit{flex-direction:column;align-items:stretch;background:rgba(0,0,0,.04);border-radius:8px;padding:8px;margin:2px 0 6px}
+.adm .ar.edit .line{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.adm .ar.edit label{display:flex;flex-direction:column;gap:2px;font:500 11px var(--f-label);text-transform:uppercase;color:var(--muted)}
+.adm .ar.edit textarea{width:100%;padding:6px 8px;border:2px solid var(--ink);border-radius:8px;background:#fff;color:var(--ink);font:13px system-ui,sans-serif;text-transform:none;resize:vertical}
+#fbar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:6px;margin:-12px -12px 8px;padding:6px 8px;background:var(--ink);color:#fff;font:500 13px var(--f-label);letter-spacing:.05em;cursor:grab;user-select:none;touch-action:none}
+#fbar.drag{cursor:grabbing;background:#2b2b33}
+#fbar .grip{font-weight:600}
+#fbar .hint{display:none;color:var(--yellow)}
+#fbar.drag .hint{display:inline}
+#fbar button{width:30px;height:26px;padding:0;border-radius:6px;border:2px solid #fff;background:transparent;color:#fff;font-size:14px;line-height:1}
+#fbar button:hover{background:var(--orange);color:var(--ink);border-color:var(--orange)}
+body.float{padding-top:0}
+body.float.min{padding:0;overflow:hidden}
+body.float.min #fbar{margin:0}
+body.float.min > *:not(#fbar){display:none!important}
+#btnFloat{width:36px;height:32px;padding:0;font-size:16px}
 </style>
 </head>
 <body>
-<div class="topbar"><img class="logo" src="logo.png" alt="DONES"><nav class="tabs"><button id="tabMine" class="on">Mi ficha</button><button id="tabParty">Party</button><button id="tabCombat">Enfrentamiento</button></nav><div class="sheet-title">Hoja de personaje</div></div>
+<div id="fbar" hidden>
+  <span class="grip">⠿ DONES</span><span class="hint">Suelta para mover aquí</span><span class="sp"></span>
+  <button data-f="min" title="Minimizar o restaurar" aria-label="Minimizar o restaurar">—</button>
+  <button data-f="size" title="Cambiar tamaño" aria-label="Cambiar tamaño">⤢</button>
+  <button data-f="dock" title="Acoplar a la barra de Owlbear" aria-label="Acoplar a la barra">⇱</button>
+  <button data-f="close" title="Cerrar" aria-label="Cerrar">✕</button>
+</div>
+<div class="topbar"><img class="logo" src="logo.png" alt="DONES"><nav class="tabs"><button id="tabMine" class="on">Mi ficha</button><button id="tabParty">Party</button><button id="tabCombat">Enfrentamiento</button></nav><div class="sheet-title">Hoja de personaje</div><button id="btnFloat" title="Abrir como ventana flotante" aria-label="Ventana flotante">⧉</button></div>
 <div id="mine" class="view">
 <header>
   <div id="avatar" title="Subir imagen" tabindex="0" role="button">Subir imagen</div>
@@ -618,6 +658,8 @@ const SINGLES = ["psique", "don", "iniciativa"];
 const TARGETS = [["everyone","Todos"], ["self","Solo yo"], ["dm","GM y yo"], ["gm_only","Solo GM"]];
 const LABEL = Object.fromEntries(ALL_FIELDS.map(([k, l]) => [k, l]));
 const pendingRolls = new Set();
+let lastRollText = "";
+function setLast(t){ lastRollText = t; document.querySelectorAll(".tr-last, .mr-last").forEach(el => { el.textContent = t; }); }
 
 /* 3d10dl1dh1 + base + habilidad + bonificadores - penalizadores */
 function buildCommand(single){
@@ -697,6 +739,7 @@ function updateRoll(){
   sec.querySelector('[data-l="s"]').textContent = "Salud: " + (sp ? "-" + sp : "sin penalizador");
   sec.querySelector('[data-l="m"]').textContent = "Salud mental: " + (mp ? "-" + mp : "sin penalizador");
   sec.querySelectorAll("[data-single]").forEach(b => { b.textContent = LABEL[b.dataset.single].toUpperCase() + " " + val(b.dataset.single); });
+  sec.querySelector(".tr-last").textContent = lastRollText;
   try { sec.querySelector(".tr-prev").textContent = "Comando: " + buildCommand(); }
   catch(e){ sec.querySelector(".tr-prev").textContent = e.message; }
 }
@@ -719,7 +762,7 @@ async function rollDice(single){
   if (!(await checkDicePlus())){ msg("No encuentro Dice+. Instálalo en la sala para poder tirar."); return; }
   const rollId = "roll_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
   pendingRolls.add(rollId);
-  document.querySelector("#sheet .tr-last").textContent = "Tirando… " + cmd;
+  setLast("Tirando… " + cmd);
   OBR.broadcast.sendMessage("dice-plus/roll-request", {
     rollId, playerId: selfId, playerName: await OBR.player.getName(),
     rollTarget: state.roll.target, diceNotation: cmd, showResults: true,
@@ -732,8 +775,7 @@ function registerDiceListeners(){
     const d = ev.data;
     if (!d || !pendingRolls.has(d.rollId)) return;
     pendingRolls.delete(d.rollId);
-    const el = document.querySelector("#sheet .tr-last");
-    if (el) el.textContent = `Total ${d.result?.totalValue}: ${d.result?.rollSummary ?? ""}`;
+    setLast(`Total ${d.result?.totalValue}: ${d.result?.rollSummary ?? ""}`);
   });
   OBR.broadcast.onMessage(`${SRC}/roll-error`, ev => {
     const d = ev.data;
@@ -931,7 +973,7 @@ const ICO_END = '<svg viewBox="0 0 24 24" width="26" height="26" fill="currentCo
 /* ---------- Estados ---------- */
 const DEFK = "com.advelas.donesowl/estados-def", STK = "com.advelas.donesowl/estados";
 let defsStored = null, sdefs = mergeDefs(null), sinst = [];
-let stMenu = null, stSel = null, adminOpen = false, combatDirty = false;
+let stMenu = null, stSel = null, adminOpen = false, adminEdit = null, combatDirty = false;
 const freshDraft = () => ({ name:"", dur:"", stack:false, max:"3", tier:"3", desc:"", icon:"", mime:"", priv:true });
 let newState = freshDraft();
 function syncStatus(md){ defsStored = md?.[DEFK] ?? null; sdefs = mergeDefs(defsStored); sinst = normS(md?.[STK]); }
@@ -982,7 +1024,7 @@ function stDetailHTML(e){
   const x = sinst.find(x => x.t === stSel.t && x.s === stSel.s), d = x && defById(x.s);
   if (!x || !d) return "";
   const src = combat.list.find(y => y.id === x.src);
-  let h = `<div class="stdetail" style="border-color:${TIER_COLOR[d.tier]}"><b>${esc(d.name)}</b>${x.n > 1 ? ` ×${x.n}` : ""} · ${cyclesTxt(x.d)}${src ? ` · lo puso ${esc(src.name)}` : ""}<p>${esc(d.desc)}</p>`;
+  let h = `<div class="stdetail" style="border-color:${TIER_COLOR[d.tier]}"><b>${esc(d.name)}</b>${x.n > 1 ? ` ×${x.n}` : ""} · ${cyclesTxt(x.d)}${x.auto ? " · automático: sin reacción" : src ? ` · lo puso ${esc(src.name)}` : ""}<p>${esc(d.desc)}</p>`;
   if (isGM){
     const a = `data-t="${esc(x.t)}" data-s="${esc(x.s)}"`;
     h += `<div class="gmrow">${x.n > 1 ? `<button data-c="st-dec" ${a}>−1 stack</button>` : ""}<button data-c="st-rm" ${a}>Quitar</button>`
@@ -992,19 +1034,31 @@ function stDetailHTML(e){
   return h + "</div>";
 }
 
+function editorHTML(d){
+  const icon = d.icon ? `<img class="ai" src="${esc(d.icon)}" alt="">` : imgTag(d, "ai");
+  return `<div class="ar edit" data-id="${esc(d.id)}">`
+    + `<div class="line"><label>Nombre <input type="text" data-e="name" maxlength="30" value="${esc(d.name)}"></label>`
+    + `<label>Nivel <select data-e="tier">${[1, 2, 3, 4].map(t => `<option value="${t}"${t === d.tier ? " selected" : ""}>T${t}</option>`).join("")}</select></label></div>`
+    + `<label>Descripción <textarea data-e="desc" rows="3" maxlength="300">${esc(d.desc)}</textarea></label>`
+    + `<div class="line">${icon}<button data-c="adm-pickc" data-id="${esc(d.id)}">Elegir ícono de mi biblioteca</button>`
+    + (d.icon ? `<button data-c="adm-icon-reset" data-id="${esc(d.id)}">${d.builtin ? "Ícono original" : "Quitar ícono"}</button>` : "")
+    + (d.builtin && d.mod ? `<button data-c="adm-reset" data-id="${esc(d.id)}">Restaurar valores originales</button>` : "")
+    + "</div></div>";
+}
+
 function adminHTML(){
   let h = `<button data-c="adm">${adminOpen ? "Cerrar administración de estados" : "Administrar estados"}</button>`;
   if (!adminOpen) return h;
   h += `<section class="stat adm" style="--c:#b9c93c"><div class="top"><b>Administrar estados</b><span class="val">${sdefs.length}</span></div>`
     + '<p class="hint">Duración en ciclos; vacío = variable. Un estado desactivado no aparece en el menú.</p>';
   for (const d of sdefs){
-    h += `<div class="ar${d.off ? " off" : ""}" data-id="${esc(d.id)}" style="--tc:${TIER_COLOR[d.tier]}">${imgTag(d, "ai")}<span class="an">${esc(d.name)}</span>`
+    h += `<div class="ar${d.off ? " off" : ""}" data-id="${esc(d.id)}" style="--tc:${TIER_COLOR[d.tier]}">${imgTag(d, "ai")}<span class="an">${esc(d.name)}${d.builtin && d.mod ? " ✎" : ""}</span>`
       + `<label>Dur <input type="number" min="1" max="99" data-a="dur" placeholder="var." value="${d.dur ?? ""}"></label>`
       + `<label><input type="checkbox" data-a="stack"${d.stack ? " checked" : ""}> Apilable</label>`
       + `<label>Máx <input type="number" min="1" max="99" data-a="max" value="${d.max}"${d.stack ? "" : " disabled"}></label>`
-      + (d.builtin ? `<label><input type="checkbox" data-a="on"${d.off ? "" : " checked"}> Activo</label>`
-        : `<label title="Lista privada: no aparece en el menú de los jugadores. Los estados ya colocados los ve toda la sala"><input type="checkbox" data-a="priv"${d.priv ? " checked" : ""}> Privado</label><button data-c="adm-pickc" data-id="${esc(d.id)}">Ícono</button><button data-c="adm-del" data-id="${esc(d.id)}" aria-label="Eliminar ${esc(d.name)}">✕</button>`)
-      + "</div>";
+      + (d.builtin ? `<label><input type="checkbox" data-a="on"${d.off ? "" : " checked"}> Activo</label><button data-c="adm-edit" data-id="${esc(d.id)}">${adminEdit === d.id ? "Cerrar" : "Editar"}</button>`
+        : `<label title="Lista privada: no aparece en el menú de los jugadores. Los estados ya colocados los ve toda la sala"><input type="checkbox" data-a="priv"${d.priv ? " checked" : ""}> Privado</label><button data-c="adm-edit" data-id="${esc(d.id)}">${adminEdit === d.id ? "Cerrar" : "Editar"}</button><button data-c="adm-del" data-id="${esc(d.id)}" aria-label="Eliminar ${esc(d.name)}">✕</button>`)
+      + "</div>" + (adminEdit === d.id ? editorHTML(d) : "");
   }
   const n = newState;
   h += '<div class="ar new"><b>Nuevo estado</b>'
@@ -1037,6 +1091,46 @@ async function pickIcon(){
   return null;
 }
 
+/* ---------- Acciones del jugador en Enfrentamiento: reacción y tirada ---------- */
+function reactBtnHTML(){
+  const used = reactionUsed(), blocked = !used && combat.locked.includes(selfId);
+  const i = queue.findIndex(e => e.id === selfId);
+  const txt = used ? (i >= 0 ? `Reacción usada (n.º ${i + 1}${queue[i].done ? ", resuelta" : ""})` : "Reacción usada")
+    : blocked ? "Reacción (se activa al empezar tu turno)" : "Reacción";
+  return `<button class="react2" data-c="react"${used || blocked ? " disabled" : ""}>${txt}</button>`;
+}
+
+/* Valor a sumar a la tirada: característica/aptitud + habilidad + bonificadores - penalizadores */
+function rollMod(){
+  const R = state.roll, items = []; let total = 0;
+  for (const k of [R.base, R.skill]) if (k){ const v = state.data[k]; items.push(`${LABEL[k]} ${v ?? "–"}`); total += Number(v) || 0; }
+  const b = R.bonus.trim() ? parseDelta(R.bonus, "+") : 0;
+  let pen = R.pen.trim() ? parseDelta(R.pen, "+") : 0;
+  if (b === null || pen === null) return { total:null, text:"Revisa los bonificadores y penalizadores en Mi ficha." };
+  pen = Math.abs(pen) + (R.autoS ? penalty(state.stats.salud) : 0) + (R.autoM ? penalty(state.stats.saludMen) : 0);
+  if (b){ items.push(`bonif. ${b > 0 ? "+" : ""}${b}`); total += b; }
+  if (pen){ items.push(`pen. -${pen}`); total -= pen; }
+  const falta = [!R.base && "característica o aptitud", !R.skill && "habilidad"].filter(Boolean);
+  return { total, text: items.join(" · ") + (falta.length ? (items.length ? " · " : "") + "falta elegir: " + falta.join(" y ") : "") };
+}
+
+function miniRollHTML(){
+  const R = state.roll, m = rollMod(), val = k => state.data[k] ?? "–";
+  const opt = (k, cur) => `<option value="${k}"${cur === k ? " selected" : ""}>${LABEL[k]} (${val(k)})</option>`;
+  const baseSel = '<option value="">Característica / aptitud</option><optgroup label="Características">' + ["vigor", "psique", "don"].map(k => opt(k, R.base)).join("")
+    + '</optgroup><optgroup label="Aptitudes">' + ["fisica", "mental", "social"].map(k => opt(k, R.base)).join("") + "</optgroup>";
+  const skillSel = '<option value="">Habilidad</option>' + SKILLS.map(k => opt(k, R.skill)).join("");
+  const tot = m.total === null ? "—" : (m.total >= 0 ? "+" : "") + m.total;
+  return '<section class="stat mroll" style="--c:var(--orange)"><div class="top"><b>Tirada</b></div>'
+    + `<div class="mr-total"><span>Valor a sumar</span><b>${tot}</b></div><div class="mr-break">${esc(m.text)}</div>`
+    + `<div class="mr-sel"><select data-m="base" aria-label="Característica o aptitud">${baseSel}</select><select data-m="skill" aria-label="Habilidad">${skillSel}</select></div>`
+    + `<div class="mr-mods"><label>Bonificadores<input type="text" data-m="bonus" placeholder="+2" value="${esc(R.bonus)}" autocomplete="off"></label>`
+    + `<label>Penalizadores<input type="text" data-m="pen" placeholder="1" value="${esc(R.pen)}" autocomplete="off"></label></div>`
+    + '<div class="mr-btns"><button class="go" data-c="m-roll">Tirar</button>'
+    + ["don", "psique", "iniciativa"].map(k => `<button data-c="m-${k}">${LABEL[k]} ${val(k)}</button>`).join("") + "</div>"
+    + `<div class="mr-last">${esc(lastRollText)}</div></section>`;
+}
+
 function renderCombat(){
   const box = $("#combat"); if (box.hidden) return;
   const ae = document.activeElement;                     // no interrumpir mientras se escribe
@@ -1054,7 +1148,7 @@ function renderCombat(){
       + `<div class="endrow"><button class="endturn" data-c="end" aria-label="Finalizar turno"${mine ? "" : " disabled"}>${ICO_END}</button><span>Finalizar turno</span></div>`;
   }
   if (cur) h += `<div class="turnnow">Turno de <b>${esc(cur.name)}</b></div>`;
-  h += "</section>" + queueHTML();
+  h += "</section>" + (isGM ? "" : reactBtnHTML() + miniRollHTML()) + queueHTML();
   if (isGM) h += `<button data-c="reset" class="newround">${roundArmed ? "¿Seguro? Toca otra vez para confirmar" : "Nuevo ciclo: limpiar cola y reacciones"}</button>`;
 
   h += `<section class="stat" style="--c:#f08a3c"><div class="top"><b>Orden de acción</b><span class="val">${L.length}</span></div>`;
@@ -1078,6 +1172,8 @@ $("#combat").onclick = e => {
   if (b.dataset.op){ if (isGM) send({ type:"op", op:b.dataset.op, id:b.dataset.id }); return; }
   const c = b.dataset.c, t = b.dataset.t, st = b.dataset.s;
   if (c === "end"){ send({ type:"combat", op:"turnend", owner:selfId }); return; }
+  if (c === "react"){ useReaction(); return; }
+  if (c && c.startsWith("m-")){ const k = c.slice(2); if (k === "roll") rollDice(); else rollDice(k); return; }
 
   /* Estados: los puede aplicar cualquiera */
   if (c === "st-menu"){
@@ -1111,7 +1207,18 @@ $("#combat").onclick = e => {
   if (c === "adm"){ adminOpen = !adminOpen; renderCombat(); return; }
   if (c === "adm-del"){ saveDefs(o => { o.custom = o.custom.filter(x => x.id !== b.dataset.id); }); return; }
   if (c === "adm-pick"){ pickIcon().then(u => { if (u){ newState.icon = u.url; newState.mime = u.mime; renderCombat(); } }); return; }
-  if (c === "adm-pickc"){ pickIcon().then(u => { if (u) saveDefs(o => { const x = o.custom.find(y => y.id === b.dataset.id); if (x){ x.icon = u.url; x.mime = u.mime; } }); }); return; }
+  if (c === "adm-edit"){ adminEdit = adminEdit === b.dataset.id ? null : b.dataset.id; renderCombat(); return; }
+  if (c === "adm-pickc"){
+    const id = b.dataset.id;
+    pickIcon().then(u => { if (u) saveDefs(o => { const tgt = o.custom.find(y => y.id === id) || (o.over[id] = o.over[id] || {}); tgt.icon = u.url; tgt.mime = u.mime; }); });
+    return;
+  }
+  if (c === "adm-icon-reset"){
+    const id = b.dataset.id;
+    saveDefs(o => { const cu = o.custom.find(y => y.id === id), tgt = cu || o.over[id]; if (!tgt) return; delete tgt.icon; delete tgt.mime; if (cu) cu.icon = ""; });
+    return;
+  }
+  if (c === "adm-reset"){ const id = b.dataset.id; saveDefs(o => { delete o.over[id]; }); return; }
   if (c === "adm-add"){
     const nm = newState.name.trim().slice(0, 30);
     if (!nm){ msg("Ponle un nombre al estado."); return; }
@@ -1141,7 +1248,21 @@ $("#combat").onclick = e => {
 /* Campos del panel de administración (se guardan al terminar de editar) */
 $("#combat").addEventListener("change", e => {
   const t = e.target;
+  if (t.dataset.m){                                     // selección de la tirada (se comparte con Mi ficha)
+    state.roll[t.dataset.m] = t.value; save(); updateRoll(); t.blur(); renderCombat(); return;
+  }
   if (t.dataset.a2 === "src"){ if (stMenu) stMenu.src = t.value; t.blur(); renderCombat(); return; }
+  if (t.dataset.e){                                      // editor de un estado: nombre, nivel y descripción
+    if (!OBR || !isGM) return;
+    const eid = t.closest("[data-id]")?.dataset.id, f = t.dataset.e; if (!eid) return;
+    saveDefs(o => {
+      const cu = o.custom.find(x => x.id === eid), tgt = cu || (o.over[eid] = o.over[eid] || {});
+      if (f === "name"){ const v = t.value.trim().slice(0, 30); if (v) tgt.name = v; }
+      else if (f === "tier") tgt.tier = Math.max(1, Math.min(4, Number(t.value) || 3));
+      else if (f === "desc") tgt.desc = t.value.trim().slice(0, 300);
+    });
+    t.blur(); return;
+  }
   const a = t.dataset.a; if (!a || !OBR || !isGM) return;
   const id = t.closest("[data-id]")?.dataset.id; if (!id) return;
   const num = v => Math.max(1, Math.min(99, Math.round(Number(v)) || 1));
@@ -1157,6 +1278,14 @@ $("#combat").addEventListener("change", e => {
   t.blur();
 });
 $("#combat").addEventListener("input", e => {        // borrador del estado nuevo
+  const m = e.target.dataset.m;
+  if (m === "bonus" || m === "pen"){                    // bonificadores y penalizadores: el total se actualiza al escribir
+    state.roll[m] = e.target.value; save(); updateRoll();
+    const r = rollMod(), sec = e.target.closest(".mroll");
+    sec.querySelector(".mr-total b").textContent = r.total === null ? "—" : (r.total >= 0 ? "+" : "") + r.total;
+    sec.querySelector(".mr-break").textContent = r.text;
+    return;
+  }
   if (e.target.dataset.q !== undefined){ filterStates(e.target); return; }
   const n = e.target.dataset.n; if (!n) return;
   newState[n] = e.target.type === "checkbox" ? e.target.checked : e.target.value;
@@ -1205,9 +1334,49 @@ $("#party").onchange = e => {
 $("#party").addEventListener("focusout", e => {
   if (e.target.id === "gmPick" && renderParty.pending){ renderParty.pending = false; setTimeout(renderParty, 0); }
 });
-let curTab = "mine";
+/* ---------- Ventana flotante ---------- */
+const FLOAT = new URLSearchParams(location.search).get("float") === "1";
+const FLOATID = "com.advelas.donesowl/ventana", FKEY = "ficha-float", FSIZES = [[460, 620], [780, 760]];
+const readFloat = () => { try { return JSON.parse(localStorage.getItem(FKEY)) || {}; } catch(e){ return {}; } };
+const writeFloat = st => { try { localStorage.setItem(FKEY, JSON.stringify(st)); } catch(e){} };
+const applyMin = () => document.body.classList.toggle("min", FLOAT && !!readFloat().min);
+const fsend = d => OBR && OBR.broadcast.sendMessage(CH, { type:"float", ...d }, { destination:"ALL" });
+if (FLOAT){ document.body.classList.add("float"); $("#fbar").hidden = false; $("#btnFloat").hidden = true; applyMin(); }
+window.addEventListener("storage", e => { if (e.key === FKEY) applyMin(); });
+$("#btnFloat").onclick = () => { if (OBR) fsend({ op:"open" }); else msg("La ventana flotante solo funciona dentro de Owlbear."); };
+
+$("#fbar").addEventListener("click", e => {
+  const b = e.target.closest("[data-f]"); if (!b || !OBR) return;
+  const st = readFloat(), f = b.dataset.f;
+  if (f === "min"){
+    st.min = !st.min; writeFloat(st); applyMin();
+    OBR.popover.setWidth(FLOATID, st.min ? 260 : (st.w || FSIZES[0][0])); OBR.popover.setHeight(FLOATID, st.min ? 44 : (st.h || FSIZES[0][1]));
+  } else if (f === "size"){
+    const [w, h] = FSIZES[(st.w || FSIZES[0][0]) < FSIZES[1][0] ? 1 : 0];
+    st.w = w; st.h = h; st.min = false; writeFloat(st); applyMin();
+    OBR.popover.setWidth(FLOATID, w); OBR.popover.setHeight(FLOATID, h);
+  } else if (f === "dock") fsend({ op:"dock" });
+  else if (f === "close"){ st.open = false; writeFloat(st); OBR.popover.close(FLOATID); }
+});
+/* Arrastrar: Owlbear no deja mover una ventana abierta, así que al soltar se reabre en el sitio nuevo */
+let fdrag = null;
+$("#fbar").addEventListener("pointerdown", e => {
+  if (e.target.closest("button")) return;
+  fdrag = { x:e.screenX, y:e.screenY }; $("#fbar").setPointerCapture(e.pointerId); $("#fbar").classList.add("drag");
+});
+$("#fbar").addEventListener("pointerup", e => {
+  $("#fbar").classList.remove("drag");
+  if (!fdrag) return;
+  const dx = e.screenX - fdrag.x, dy = e.screenY - fdrag.y; fdrag = null;
+  if (Math.abs(dx) + Math.abs(dy) > 6) fsend({ op:"move", dx, dy });
+});
+$("#fbar").addEventListener("pointercancel", () => { fdrag = null; $("#fbar").classList.remove("drag"); });
+
+const savedTab = FLOAT ? localStorage.getItem("ficha-tab") : "";
+let curTab = ["mine", "party", "combat"].includes(savedTab) ? savedTab : "mine";
 function tab(name){
   curTab = name;
+  if (FLOAT) try { localStorage.setItem("ficha-tab", name); } catch(e){}
   $("#mine").hidden = name !== "mine"; $("#party").hidden = name !== "party"; $("#combat").hidden = name !== "combat";
   for (const [n, id] of [["mine", "tabMine"], ["party", "tabParty"], ["combat", "tabCombat"]]) $("#" + id).classList.toggle("on", n === name);
   renderParty();
@@ -1224,9 +1393,11 @@ function updateReact(){
   const i = queue.findIndex(e => e.id === selfId);
   $("#react + span").textContent = !used ? (blocked ? "Reacción (se activa al empezar tu turno)" : "Reacción")
     : i >= 0 ? `Reacción usada (n.º ${i + 1}${queue[i].done ? ", resuelta" : ""})` : "Reacción usada";
+  renderCombat();                                       // el botón de Enfrentamiento muestra el mismo estado
 }
-$("#react").onchange = async e => {
-  if (!OBR || reactionUsed() || combat.locked.includes(selfId) || !e.target.checked){ updateReact(); return; }
+$("#react").onchange = e => { if (e.target.checked) useReaction(); else updateReact(); };
+async function useReaction(){
+  if (!OBR || reactionUsed() || combat.locked.includes(selfId)){ updateReact(); return; }
   sent = true; updateReact();
   clearTimeout(sentT);
   sentT = setTimeout(() => {
@@ -1234,14 +1405,14 @@ $("#react").onchange = async e => {
   }, 5000);
   const name = state.name.trim() || await OBR.player.getName();
   send({ type:"reaccion", id:selfId, name });
-};
+}
 
 /* El GM solo ve la party: sin ficha propia y sin compartir nada */
 function applyRole(role){
   isGM = role === "GM";
   $("#tabMine").hidden = isGM;
   if (isGM && OBR) OBR.player.setMetadata({ [META]: { on:false } });
-  tab(curTab === "combat" ? "combat" : isGM ? "party" : "mine");
+  tab(isGM && curTab === "mine" ? "party" : curTab);
 }
 
 async function init(){
