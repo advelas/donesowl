@@ -1,8 +1,8 @@
 {
-  "name": "Ficha de personaje",
+  "name": "Dones, el Juego de Rol",
   "version": "1.7.0",
   "manifest_version": 1,
-  "description": "Controla resistencias y salud de tu personaje.",
+  "description": "Panel de control para el juego de rol Dones, controla tu party, enfrentamientos, estados y hoja de personaje.",
   "author": "advelas",
   "icon": "https://advelas.github.io/donesowl/dones-d-vector.svg",
   "action": {
