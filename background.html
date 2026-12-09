@@ -362,7 +362,10 @@ OBR.onReady(async () => {
     if (!entry) return;
     pending.delete(d.rollId);
     const val = Number(d.result?.totalValue);
-    if (Number.isFinite(val)) send({ type: "combat", op: "add", entry: { ...entry, val } });
+    if (Number.isFinite(val)){
+      send({ type: "combat", op: "add", entry: { ...entry, val } });
+      send({ type: "last-roll", to: entry.owner, text: `Iniciativa de ${entry.name}: total ${val}${d.result?.rollSummary ? " · " + d.result.rollSummary : ""}` });   // lo muestra la hoja del jugador
+    }
   });
   OBR.broadcast.onMessage(SRC + "/roll-error", ev => {
     const d = ev.data;
@@ -469,6 +472,14 @@ OBR.onReady(async () => {
           writeF(st); dg(`mover ${Math.round(Number(d.dx) || 0)}, ${Math.round(Number(d.dy) || 0)}`); await openFloat();
         }
       } catch(e){ dg("error en la ventana flotante: " + (e?.message || e)); OBR.notification.show("Ventana flotante: " + (e?.message || e), "ERROR"); }
+    }
+
+    else if (d.type === "init-roll" && typeof d.id === "string") {            // botón "Iniciativa" de la hoja: igual que el clic derecho
+      if (ev.connectionId !== (await OBR.player.getConnectionId())) return;
+      try {
+        const [item] = await OBR.scene.items.getItems([d.id]);
+        if (item) await rollInitiative(item); else OBR.notification.show("No encuentro ese token en la escena.", "ERROR");
+      } catch(e){ OBR.notification.show("No se pudo hacer la tirada de iniciativa: " + (e?.message || e), "ERROR"); }
     }
 
     else if (d.type === "status-note" && typeof d.text === "string") {

@@ -755,7 +755,7 @@ function buildRoll(box){
   });
   sec.querySelectorAll("[data-b]").forEach(b => { b.onclick = () => { state.roll[b.dataset.b] = ""; save(); updateRoll(); }; });
   sec.querySelector("[data-go]").onclick = () => rollDice();
-  sec.querySelectorAll("[data-single]").forEach(b => { b.onclick = () => rollDice(b.dataset.single); });
+  sec.querySelectorAll("[data-single]").forEach(b => { b.onclick = () => (b.dataset.single === "iniciativa" ? rollInitiativeToken() : rollDice(b.dataset.single)); });
   box.append(sec);
 }
 
@@ -807,6 +807,45 @@ async function rollDice(single){
     rollTarget: state.roll.target, diceNotation: cmd, showResults: true,
     timestamp: Date.now(), source: SRC
   }, { destination:"ALL" });
+}
+
+/* Token del jugador: el que tiene seleccionado, el que vinculó antes, o el único que creó él. Owlbear no guarda quién "es dueño" de un token. */
+const tokenLabel = it => (it.text?.plainText || "").trim() || it.name || "Token";
+async function myToken(){
+  if (!OBR) return { id:null, why:"ninguno" };
+  const TKEY = KEY + ":token";
+  try {
+    if (!(await OBR.scene.isReady())) return { id:null, why:"ninguno" };
+    const ok = it => it && it.type === "IMAGE" && ["CHARACTER", "MOUNT", "PROP"].includes(it.layer);
+    const pick = (it, how) => ({ id:it.id, name:tokenLabel(it), how });
+    const sel = await OBR.player.getSelection();
+    if (sel && sel.length === 1){
+      const [it] = await OBR.scene.items.getItems(sel);
+      if (ok(it)){ try { localStorage.setItem(TKEY, it.id); } catch(e){} return pick(it, "seleccionado"); }
+    }
+    const linked = localStorage.getItem(TKEY);
+    if (linked){ const [it] = await OBR.scene.items.getItems([linked]); if (ok(it)) return pick(it, "vinculado"); }
+    const mine = await OBR.scene.items.getItems(it => ok(it) && it.layer === "CHARACTER" && it.createdUserId === selfId);
+    if (mine.length === 1) return pick(mine[0], "creado por ti");
+    if (mine.length > 1){
+      const same = mine.filter(it => tokenLabel(it).toLowerCase() === state.name.trim().toLowerCase());
+      if (same.length === 1) return pick(same[0], "mismo nombre");
+      return { id:null, why:"varios" };
+    }
+  } catch(e){ diag("buscar token: " + (e?.message || e)); }
+  return { id:null, why:"ninguno" };
+}
+
+/* Botón "Iniciativa": tira por Dice+ y mete el token en el enfrentamiento, igual que el clic derecho */
+async function rollInitiativeToken(){
+  const t = await myToken();
+  if (!t.id){
+    msg(t.why === "varios" ? "Tienes varios tokens: selecciona el tuyo en el mapa y vuelve a pulsar Iniciativa. Se tira sin añadirlo."
+      : "Sin token asignado: selecciona el tuyo en el mapa y vuelve a pulsar Iniciativa. Se tira sin añadirlo a la iniciativa.");
+    return rollDice("iniciativa");
+  }
+  setLast("Tirando iniciativa de " + t.name + "…");
+  send({ type:"init-roll", id:t.id });
 }
 
 function registerDiceListeners(){
@@ -1225,7 +1264,7 @@ $("#combat").onclick = e => {
   const c = b.dataset.c, t = b.dataset.t, st = b.dataset.s;
   if (c === "end"){ send({ type:"combat", op:"turnend", owner:selfId }); return; }
   if (c === "react"){ useReaction(); return; }
-  if (c && c.startsWith("m-")){ const k = c.slice(2); if (k === "roll") rollDice(); else rollDice(k); return; }
+  if (c && c.startsWith("m-")){ const k = c.slice(2); if (k === "roll") rollDice(); else if (k === "iniciativa") rollInitiativeToken(); else rollDice(k); return; }
 
   /* Estados: los puede aplicar cualquiera */
   if (c === "st-menu"){
@@ -1576,7 +1615,11 @@ async function init(){
       });
       OBR.player.onChange(p => { if ((p.role === "GM") !== isGM) applyRole(p.role); });
       applyRole(await OBR.player.getRole());
-      if (FLOAT) OBR.broadcast.onMessage(CH, ev => { if (ev.data && ev.data.type === "float-ping") fsend({ op:"pong" }); });   // el segundo plano comprueba así que la ventana sigue viva
+      OBR.broadcast.onMessage(CH, ev => {
+        const m = ev.data; if (!m) return;
+        if (m.type === "last-roll" && m.to === selfId) setLast(String(m.text).slice(0, 200));                 // resultado de la tirada de iniciativa
+        else if (FLOAT && m.type === "float-ping") fsend({ op:"pong" });                                         // el segundo plano comprueba así que la ventana sigue viva
+      });
       diag("listo para usar");
     }
   } catch(e){
