@@ -54,7 +54,7 @@ const clampN = (v, lo, hi) => { const n = Math.round(Number(v)); return Number.i
 export const okIcon = u => typeof u === "string" && /^https:\/\/[^\s"'()<>\\]{1,300}$/.test(u);
 
 /* Catálogo vigente = estados de fábrica + cambios del GM + estados creados por el GM.
-   stored = { over: { id: { name, tier, desc, icon, mime, dur, stack, max, off } }, custom: [ { id, name, tier, dur, stack, max, desc, icon } ] } */
+   stored = { over: { id: { name, tier, desc, icon, mime, dur, stack, max, off } }, custom: [ { id, name, tier, dur, stack, max, desc, icon, priv, allow: [idJugador] } ] } */
 export function mergeDefs(stored){
   const over = stored && typeof stored.over === "object" && stored.over ? stored.over : {};
   const out = BUILTIN.map(b => {
@@ -67,7 +67,7 @@ export function mergeDefs(stored){
     return {
       ...b, name: txt(o.name, b.name, 30), tier: clampN("tier" in o ? o.tier : b.tier, 1, 4) ?? b.tier,
       desc: "desc" in o ? String(o.desc ?? "").slice(0, 300) : b.desc,
-      dur, stack, max, off: !!o.off, builtin: true, priv: false,
+      dur, stack, max, off: !!o.off, builtin: true, priv: false, allow: [],
       icon, mime: icon ? (/^image\/[a-z0-9.+-]{1,30}$/.test(o.mime ?? "") ? o.mime : "image/png") : "image/svg+xml",
       mod: ["name", "tier", "desc", "icon", "dur", "stack", "max"].some(k => k in o)      // tiene cambios del GM
     };
@@ -82,7 +82,8 @@ export function mergeDefs(stored){
       stack, max: stack ? (clampN(c.max, 1, 99) ?? 3) : 1,
       desc: String(c.desc ?? "").slice(0, 300), icon: okIcon(c.icon) ? c.icon : "", builtin: false, off: false,
       mime: /^image\/[a-z0-9.+-]{1,30}$/.test(c.mime ?? "") ? c.mime : "image/png",
-      priv: c.priv !== false          // los estados del GM son privados salvo que él diga lo contrario
+      priv: c.priv !== false,         // los estados del GM son privados salvo que él diga lo contrario
+      allow: Array.isArray(c.allow) ? [...new Set(c.allow.filter(x => typeof x === "string" && x && x.length <= 80))].slice(0, 30) : []   // jugadores que pueden verlo y colocarlo
     });
   }
   return out;

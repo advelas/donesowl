@@ -324,6 +324,10 @@ body.float.min .rz{display:none}
 #diagfoot{display:flex;flex-wrap:wrap;gap:6px;align-items:flex-start;opacity:.85}
 #diagfoot button{padding:2px 8px;font-size:11px}
 #diag{flex-basis:100%;max-height:220px;overflow:auto;margin:0;padding:8px;background:#fff;border:2px solid var(--ink);border-radius:8px;font:11px/1.35 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-all}
+.adm .assign{margin-top:6px;padding-top:6px;border-top:1px dashed rgba(0,0,0,.3)}
+.adm .assign b{font:600 12px var(--f-label);text-transform:uppercase}
+.adm .assign .line{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:4px}
+.adm .ar.edit label.chk{flex-direction:row;align-items:center;gap:5px;font:500 13px var(--f-label);text-transform:none;color:var(--ink)}
 </style>
 </head>
 <body>
@@ -1050,7 +1054,7 @@ function stMenuHTML(e){
   let h = '<div class="stmenu"><input type="search" class="stsearch" data-q placeholder="Buscar estado…" aria-label="Buscar estado" autocomplete="off">';
   if (isGM) h += '<label class="srcsel">Lo aplica <select data-a2="src">'
     + sortedC(combat).map(x => `<option value="${esc(x.id)}"${x.id === stMenu.src ? " selected" : ""}>${esc(x.name)}</option>`).join("") + "</select></label>";
-  h += '<div class="sgrid">' + sdefs.filter(d => !d.off && (isGM || !d.priv)).map(d =>
+  h += '<div class="sgrid">' + sdefs.filter(d => !d.off && (isGM || !d.priv || (d.allow || []).includes(selfId))).map(d =>
     `<button class="sopt${d.priv ? " priv" : ""}" style="--tc:${TIER_COLOR[d.tier]}" data-name="${esc(d.name)}" data-c="st-add" data-t="${esc(e.id)}" data-s="${esc(d.id)}" title="${esc(d.desc)}">${imgTag(d)}<span>${esc(d.name)}${d.stack ? " ×" : ""}${d.priv ? " 🔒" : ""}</span></button>`).join("") + '</div><p class="hint snone" hidden>Ningún estado coincide.</p></div>';
   return h;
 }
@@ -1069,6 +1073,19 @@ function stDetailHTML(e){
   return h + "</div>";
 }
 
+/* Jugadores asignados a un estado privado: lo ven en su menú y pueden colocarlo */
+function assignHTML(d){
+  if (d.builtin || !d.priv) return "";
+  const allow = d.allow || [], list = players.filter(p => p.role !== "GM");
+  const lab = p => { const f = p.metadata?.[META]; return f && f.name ? `${f.name} (${p.name})` : p.name; };
+  const known = new Set(list.map(p => p.id)), off = allow.filter(id => !known.has(id));
+  return '<div class="assign"><b>Quién puede verlo y colocarlo (además del GM)</b><div class="line">'
+    + (list.length ? list.map(p => `<label class="chk"><input type="checkbox" data-p="${esc(p.id)}"${allow.includes(p.id) ? " checked" : ""}> ${esc(lab(p))}</label>`).join("")
+      : '<span class="hint">No hay jugadores conectados.</span>') + "</div>"
+    + (off.length ? `<div class="hint">${off.length} jugador${off.length > 1 ? "es" : ""} asignado${off.length > 1 ? "s" : ""} que ahora no está${off.length > 1 ? "n" : ""} conectado${off.length > 1 ? "s" : ""}; conserva${off.length > 1 ? "n" : ""} el permiso. <button data-c="adm-unassign-off" data-id="${esc(d.id)}">Quitar</button></div>` : "")
+    + "</div>";
+}
+
 function editorHTML(d){
   const icon = d.icon ? `<img class="ai" src="${esc(d.icon)}" alt="">` : imgTag(d, "ai");
   return `<div class="ar edit" data-id="${esc(d.id)}">`
@@ -1078,7 +1095,7 @@ function editorHTML(d){
     + `<div class="line">${icon}<button data-c="adm-pickc" data-id="${esc(d.id)}">Elegir ícono de mi biblioteca</button>`
     + (d.icon ? `<button data-c="adm-icon-reset" data-id="${esc(d.id)}">${d.builtin ? "Ícono original" : "Quitar ícono"}</button>` : "")
     + (d.builtin && d.mod ? `<button data-c="adm-reset" data-id="${esc(d.id)}">Restaurar valores originales</button>` : "")
-    + "</div></div>";
+    + "</div>" + assignHTML(d) + "</div>";
 }
 
 function adminHTML(){
@@ -1092,7 +1109,7 @@ function adminHTML(){
       + `<label><input type="checkbox" data-a="stack"${d.stack ? " checked" : ""}> Apilable</label>`
       + `<label>Máx <input type="number" min="1" max="99" data-a="max" value="${d.max}"${d.stack ? "" : " disabled"}></label>`
       + (d.builtin ? `<label><input type="checkbox" data-a="on"${d.off ? "" : " checked"}> Activo</label><button data-c="adm-edit" data-id="${esc(d.id)}">${adminEdit === d.id ? "Cerrar" : "Editar"}</button>`
-        : `<label title="Lista privada: no aparece en el menú de los jugadores. Los estados ya colocados los ve toda la sala"><input type="checkbox" data-a="priv"${d.priv ? " checked" : ""}> Privado</label><button data-c="adm-edit" data-id="${esc(d.id)}">${adminEdit === d.id ? "Cerrar" : "Editar"}</button><button data-c="adm-del" data-id="${esc(d.id)}" aria-label="Eliminar ${esc(d.name)}">✕</button>`)
+        : `<label title="Lista privada: solo el GM y los jugadores asignados lo ven en su menú y lo pueden colocar. Los estados ya colocados los ve toda la sala"><input type="checkbox" data-a="priv"${d.priv ? " checked" : ""}> Privado</label>${d.priv ? `<span class="hint">${(d.allow || []).length ? "asignado a " + d.allow.length : "solo GM"}</span>` : ""}<button data-c="adm-edit" data-id="${esc(d.id)}">${adminEdit === d.id ? "Cerrar" : "Editar"}</button><button data-c="adm-del" data-id="${esc(d.id)}" aria-label="Eliminar ${esc(d.name)}">✕</button>`)
       + "</div>" + (adminEdit === d.id ? editorHTML(d) : "");
   }
   const n = newState;
@@ -1253,6 +1270,11 @@ $("#combat").onclick = e => {
     saveDefs(o => { const cu = o.custom.find(y => y.id === id), tgt = cu || o.over[id]; if (!tgt) return; delete tgt.icon; delete tgt.mime; if (cu) cu.icon = ""; });
     return;
   }
+  if (c === "adm-unassign-off"){
+    const id = b.dataset.id, conectados = new Set(players.map(p => p.id));
+    saveDefs(o => { const cu = o.custom.find(x => x.id === id); if (cu) cu.allow = (cu.allow || []).filter(x => conectados.has(x)); });
+    return;
+  }
   if (c === "adm-reset"){ const id = b.dataset.id; saveDefs(o => { delete o.over[id]; }); return; }
   if (c === "adm-add"){
     const nm = newState.name.trim().slice(0, 30);
@@ -1287,6 +1309,16 @@ $("#combat").addEventListener("change", e => {
     state.roll[t.dataset.m] = t.value; save(); updateRoll(); t.blur(); renderCombat(); return;
   }
   if (t.dataset.a2 === "src"){ if (stMenu) stMenu.src = t.value; t.blur(); renderCombat(); return; }
+  if (t.dataset.p){                                      // asignar o quitar un jugador de un estado privado
+    if (!OBR || !isGM) return;
+    const eid = t.closest("[data-id]")?.dataset.id, pid = t.dataset.p; if (!eid) return;
+    saveDefs(o => {
+      const cu = o.custom.find(x => x.id === eid); if (!cu) return;
+      const set = new Set(cu.allow || []); if (t.checked) set.add(pid); else set.delete(pid);
+      cu.allow = [...set];
+    });
+    t.blur(); return;
+  }
   if (t.dataset.e){                                      // editor de un estado: nombre, nivel y descripción
     if (!OBR || !isGM) return;
     const eid = t.closest("[data-id]")?.dataset.id, f = t.dataset.e; if (!eid) return;
@@ -1391,7 +1423,7 @@ $("#fbar").addEventListener("click", e => {
     st.w = w; st.h = h; st.min = false; writeFloat(st); applyMin();
     OBR.popover.setWidth(FLOATID, w); OBR.popover.setHeight(FLOATID, h);
   } else if (f === "dock") fsend({ op:"dock" });
-  else if (f === "close"){ st.open = false; writeFloat(st); OBR.popover.close(FLOATID); }
+  else if (f === "close"){ fsend({ op:"closed" }); OBR.popover.close(FLOATID); }
 });
 /* Arrastrar: Owlbear no deja mover una ventana abierta, así que al soltar se reabre en el sitio nuevo */
 let fdrag = null;
@@ -1544,6 +1576,7 @@ async function init(){
       });
       OBR.player.onChange(p => { if ((p.role === "GM") !== isGM) applyRole(p.role); });
       applyRole(await OBR.player.getRole());
+      if (FLOAT) OBR.broadcast.onMessage(CH, ev => { if (ev.data && ev.data.type === "float-ping") fsend({ op:"pong" }); });   // el segundo plano comprueba así que la ventana sigue viva
       diag("listo para usar");
     }
   } catch(e){

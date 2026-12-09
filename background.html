@@ -109,17 +109,20 @@ async function showStatusPanel(tokId){
 
 /* ---------- Ventana flotante (popover sin anclar a la barra) ---------- */
 const FLOAT = SRC + "/ventana", FKEY = "ficha-float", FMINW = 260, FMINH = 44;
+// Si la ventana flotante está abierta se recuerda SOLO en memoria: al recargar la página siempre se entra con el panel anclado a la barra
+let floatOpen = false, floatAlive = 0;
 const readF = () => { try { return JSON.parse(localStorage.getItem(FKEY)) || {}; } catch(e){ return {}; } };
 const writeF = st => { try { localStorage.setItem(FKEY, JSON.stringify(st)); } catch(e){} };
 const clampF = (v, lo, hi) => Math.max(lo, Math.min(Math.max(lo, hi), v));
 async function floatState(){
   const st = readF(), vw = await OBR.viewport.getWidth();
   const w = Number(st.w) || 460, h = Number(st.h) || 620;
-  return { ...st, w, h, min: !!st.min, open: !!st.open,
+  delete st.open;                                      // versiones anteriores guardaban aquí si estaba abierta; ya no se usa
+  return { ...st, w, h, min: !!st.min,
     left: Number.isFinite(st.left) ? st.left : Math.max(16, vw - w - 24), top: Number.isFinite(st.top) ? st.top : 90 };
 }
 async function openFloat(){
-  const st = await floatState(); st.open = true; writeF(st);
+  const st = await floatState(); writeF(st); floatOpen = true;
   dg(`abre la ventana flotante en (${Math.round(st.left)}, ${Math.round(st.top)}) ${st.min ? "minimizada" : st.w + "x" + st.h}`);
   await OBR.popover.open({
     id: FLOAT, url: new URL("index.html?float=1", location.href).href,
@@ -239,6 +242,17 @@ async function restoreReaction(c, before){
   const used = q.some(r => r.id === e.owner);
   if (used) await writeQ(q.filter(r => r.id !== e.owner));
   if (used || before.locked.includes(e.owner)) send({ type: "react-refresh", id: e.owner });
+}
+
+/* Un estado privado también lo puede colocar un jugador asignado, siempre con su propio token */
+async function senderAllowed(ev, def, srcEntry){
+  const allow = def.allow || [];
+  if (!srcEntry || !allow.includes(srcEntry.owner)) return false;
+  try {
+    if (ev.connectionId === (await OBR.player.getConnectionId())) return (await OBR.player.getId()) === srcEntry.owner;
+    const p = (await OBR.party.getPlayers()).find(x => x.connectionId === ev.connectionId);
+    return !!p && p.id === srcEntry.owner;
+  } catch(e){ return true; }       // si no se puede comprobar, se confía en el token indicado
 }
 
 /* Las acciones del GM solo se aceptan si vienen de un GM */
@@ -363,13 +377,18 @@ OBR.onReady(async () => {
   OBR.scene.onReadyChange(ready => { if (ready) scheduleMap(); });
   scheduleMap();
 
-  /* Ventana flotante: se reabre sola si estaba abierta, y el ícono de la barra la trae de vuelta */
-  floatState().then(st => { if (st.open) openFloat().catch(e => dg("no se pudo reabrir: " + (e?.message || e))); }).catch(() => {});
+  /* Ventana flotante: nunca se reabre sola al cargar. Si hay una abierta, el ícono de la barra la trae de vuelta (solo si de verdad sigue ahí) */
+  const floatIsAlive = async () => {
+    floatAlive = 0;
+    await OBR.broadcast.sendMessage(CH, { type: "float-ping" }, { destination: "ALL" });
+    for (let i = 0; i < 8 && !floatAlive; i++) await new Promise(r => setTimeout(r, 100));
+    return !!floatAlive;
+  };
   OBR.action.onOpenChange(async open => {
-    if (!open) return;
-    const st = readF();
-    if (!st.open) return;
+    if (!open || !floatOpen) return;
+    if (!(await floatIsAlive())){ floatOpen = false; dg("el ícono de la barra: la ventana flotante ya no existía, se deja el panel anclado"); return; }
     await OBR.action.close();
+    const st = readF();
     if (st.min){                                      // minimizada: se restaura
       st.min = false; writeF(st);
       await OBR.popover.setWidth(FLOAT, Number(st.w) || 460); await OBR.popover.setHeight(FLOAT, Number(st.h) || 620);
@@ -435,10 +454,14 @@ OBR.onReady(async () => {
     else if (d.type === "float" && typeof d.op === "string") {
       if (ev.connectionId !== (await OBR.player.getConnectionId())) return;       // solo el propio navegador
       try {
-        if (d.op === "open"){ try { await OBR.action.close(); } catch(e){} await openFloat(); }
+        if (d.op === "pong") floatAlive = Date.now();
+        else if (d.op === "closed"){ floatOpen = false; dg("ventana flotante cerrada"); }
+        else if (d.op === "open"){
+          try { await OBR.action.close(); await openFloat(); }
+          catch(e){ floatOpen = false; dg("no se pudo abrir la ventana flotante: " + (e?.message || e)); await OBR.action.open().catch(() => {}); throw e; }   // si falla, vuelve el panel de la barra
+        }
         else if (d.op === "dock"){
-          const st = await floatState(); st.open = false; writeF(st);
-          await OBR.popover.close(FLOAT); await OBR.action.open();
+          floatOpen = false; await OBR.popover.close(FLOAT); await OBR.action.open();
         } else if (d.op === "move"){
           const st = await floatState(), vw = await OBR.viewport.getWidth(), vh = await OBR.viewport.getHeight();
           st.left = clampF(st.left + (Number(d.dx) || 0), 0, vw - 120);
@@ -465,7 +488,7 @@ OBR.onReady(async () => {
           const c = await readC();
           const def = (await readDefs()).find(x => x.id === d.state && !x.off);
           if (!def || !c.list.some(x => x.id === d.target) || !c.list.some(x => x.id === d.src)) return;
-          if (def.priv && !(await senderIsGM(ev))) return;               // los estados privados solo los pone el GM
+          if (def.priv && !(await senderIsGM(ev)) && !(await senderAllowed(ev, def, c.list.find(x => x.id === d.src)))) return;   // privados: GM o jugador asignado
           L = statusApply(L, def, d.target, d.src);
         } else if (d.op === "remove"){
           L = L.filter(x => !(x.t === d.target && x.s === d.state));
