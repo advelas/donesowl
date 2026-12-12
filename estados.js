@@ -97,8 +97,12 @@ export function normS(s){
   const l = s?.list;
   return Array.isArray(l) ? l.filter(x => x && typeof x.t === "string" && typeof x.s === "string").map(x => ({
     t: x.t, s: x.s, n: clampN(x.n, 1, 99) ?? 1,
-    d: x.d === null || x.d === undefined ? null : (clampN(x.d, 1, 99) ?? 1), src: String(x.src ?? ""), auto: !!x.auto
+    d: x.d === null || x.d === undefined ? null : (clampN(x.d, 1, 99) ?? 1), src: x.src === undefined ? x.t : String(x.src ?? ""), auto: !!x.auto
   })) : [];
+}
+/* Versión compacta para guardar en la sala (que tiene muy poco espacio): se omiten los valores por defecto */
+export function packS(L){
+  return L.map(x => ({ t: x.t, s: x.s, ...(x.n > 1 ? { n: x.n } : {}), ...(x.d !== null ? { d: x.d } : {}), ...(x.src && x.src !== x.t ? { src: x.src } : {}), ...(x.auto ? { auto: true } : {}) }));
 }
 export function statusApply(L, def, tId, sId){
   const i = L.findIndex(x => x.t === tId && x.s === def.id);

@@ -8,7 +8,7 @@ const OBR = SDK.default, buildImage = SDK.buildImage;
 
 // Si estados.js falta o está desactualizado en el sitio, el menú de clic derecho y la iniciativa siguen funcionando
 const E = await import("./estados.js").catch(() => ({}));
-const { mergeDefs = () => [], normS = () => [], statusApply = L => L, statusTick = L => ({ L, gone: [] }) } = E;
+const { mergeDefs = () => [], normS = () => [], statusApply = L => L, statusTick = L => ({ L, gone: [] }), packS = L => L } = E;
 const iconSrc = E.iconSrc || (d => d.icon || (d.builtin ? `estados/${d.id}.svg` : "estados/_default.svg"));
 const iconMime = E.iconMime || (d => d.icon ? (d.mime || "image/png") : "image/svg+xml");
 
@@ -24,20 +24,28 @@ dg("carga");
 // Solo el GM escribe la cola y el enfrentamiento. Las operaciones se hacen una tras otra
 // para respetar el orden en que llegan los mensajes.
 let chain = Promise.resolve();
-const run = fn => { chain = chain.then(fn).catch(() => {}); };
+const withTimeout = (p, ms, what) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(what + ": sin respuesta tras " + ms / 1000 + " s")), ms))]);
+const run = fn => { chain = chain.then(() => withTimeout(fn(), 10000, "tarea")).catch(e => dg("tarea descartada: " + (e?.message || e))); };
 const isGM = async () => (await OBR.player.getRole()) === "GM";
 const send = d => OBR.broadcast.sendMessage(CH, d, { destination: "ALL" });
+/* Los datos de la sala (todas las extensiones juntas) no pueden pasar de 16 kB: si un guardado falla, se avisa en vez de callar */
+const saveFail = what => e => {
+  const m = e?.message || String(e);
+  dg(`error al guardar ${what}: ${m}`);
+  OBR.notification.show(`No se pudo guardar ${what}: ${m}. Si habla de un límite, la sala llegó a los 16 kB de datos que Owlbear permite en total, compartidos con las demás extensiones. Abre «Diagnóstico» para ver cuánto ocupa cada una.`, "ERROR");
+  throw e;
+};
 
 /* ---------- Cola de reacciones ---------- */
 const readQ = async () => {
   const q = (await OBR.room.getMetadata())[ROOMK]?.q;
   return Array.isArray(q) ? q : [];
 };
-const writeQ = q => OBR.room.setMetadata({ [ROOMK]: { q } });
+const writeQ = q => OBR.room.setMetadata({ [ROOMK]: { q } }).catch(saveFail("la cola de reacciones"));
 
 /* ---------- Estados (solo el GM escribe) ---------- */
 const readS = async () => normS((await OBR.room.getMetadata())[STK]);
-const writeS = l => OBR.room.setMetadata({ [STK]: { list: l } });
+const writeS = l => OBR.room.setMetadata({ [STK]: { list: packS(l) } }).catch(saveFail("los estados"));
 const readDefs = async () => mergeDefs((await OBR.room.getMetadata())[DEFK]);
 
 /* ---------- Estados dibujados sobre el token (solo el GM escribe en el mapa) ---------- */
@@ -144,14 +152,14 @@ function normC(c){
 }
 const sorted = c => [...c.list].sort((a, b) => b.val - a.val || a.seq - b.seq);
 const readC = async () => normC((await OBR.room.getMetadata())[COMBK]);
-const writeC = c => OBR.room.setMetadata({ [COMBK]: c });
+const writeC = c => OBR.room.setMetadata({ [COMBK]: c }).catch(saveFail("la iniciativa"));
 
 function cleanEntry(e){
   if (!e || typeof e.id !== "string" || !e.id || e.id.length > 80) return null;
   const val = Math.round(Number(e.val)); if (!Number.isFinite(val)) return null;
   return {
     id: e.id, name: String(e.name ?? "").slice(0, 40) || "Token",
-    img: typeof e.img === "string" && /^https:\/\/\S{1,280}$/.test(e.img) ? e.img : "",
+    img: "",                                  // la imagen se lee del propio token en cada navegador: no ocupa espacio en la sala
     val: Math.max(-999, Math.min(9999, val)), owner: String(e.owner ?? "").slice(0, 80)
   };
 }
@@ -375,7 +383,16 @@ OBR.onReady(async () => {
 
   /* Los estados se dibujan sobre cada token (solo el GM escribe en el mapa) */
   let mapT = 0;
-  const scheduleMap = () => { clearTimeout(mapT); mapT = setTimeout(() => run(syncMapIcons), 300); };
+  let mapBusy = false;
+  const scheduleMap = () => {
+    clearTimeout(mapT);
+    mapT = setTimeout(async () => {
+      if (mapBusy){ scheduleMap(); return; }
+      mapBusy = true;
+      try { await withTimeout(syncMapIcons(), 8000, "dibujo de estados"); } catch(e){ dg("mapa: " + (e?.message || e)); }
+      finally { mapBusy = false; }
+    }, 300);
+  };
   OBR.room.onMetadataChange(scheduleMap);
   OBR.scene.onReadyChange(ready => { if (ready) scheduleMap(); });
   scheduleMap();
@@ -525,6 +542,7 @@ OBR.onReady(async () => {
         const before = { turn: c.turn, cycle: c.cycle, locked: [...c.locked] };
         applyOp(c, d);
         await writeC(c);
+        if (d.op === "add") dg(`iniciativa guardada: ${c.list.length} en la cola (${JSON.stringify(c).length} bytes)`);
         if (d.op === "remove" || d.op === "clear"){
           const L = await readS();
           const keep = d.op === "clear" ? [] : L.filter(x => x.t !== d.id && x.src !== d.id);

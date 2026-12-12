@@ -1183,6 +1183,20 @@ async function pickIcon(){
 }
 
 /* ---------- Acciones del jugador en Enfrentamiento: reacción y tirada ---------- */
+/* Imágenes de los tokens de la iniciativa: se leen de la escena (no se guardan en la sala, que tiene solo 16 kB) */
+let tokenImgs = {}, tokenImgKey = "";
+async function refreshTokenImgs(){
+  if (!OBR) return;
+  const ids = combat.list.map(e => e.id), key = ids.join(",");
+  if (!ids.length || key === tokenImgKey) return;
+  try {
+    if (!(await OBR.scene.isReady())) return;
+    const m = {};
+    for (const it of await OBR.scene.items.getItems(ids)){ const u = it.image?.url; if (okUrl(u)) m[it.id] = u; }
+    tokenImgs = m; tokenImgKey = key; renderCombat();
+  } catch(e){}
+}
+
 function reactBtnHTML(){
   const used = reactionUsed(), blocked = !used && combat.locked.includes(selfId);
   const i = queue.findIndex(e => e.id === selfId);
@@ -1246,7 +1260,7 @@ function renderCombat(){
   if (!L.length) h += '<div class="empty" style="padding:8px">Nadie en iniciativa. Haz clic derecho sobre un token y elige "Añadir a iniciativa" o "Tirada de iniciativa".</div>';
   L.forEach((e, i) => {
     const hot = e.owner && inQ(e.owner);
-    const bg = okUrl(e.img) ? ` style="background-image:url(&quot;${e.img}&quot;)"` : "";
+    const iu = tokenImgs[e.id] || e.img, bg = okUrl(iu) ? ` style="background-image:url(&quot;${iu}&quot;)"` : "";
     h += `<div class="oi${e.id === combat.turn ? " now" : ""}${hot ? " hot" : ""}"><span class="qn">${i + 1}</span><div class="th3"${bg}></div>`
       + `<span class="qt">${esc(e.name)}</span>${hot ? '<span class="rb">Reacción</span>' : e.owner && combat.locked.includes(e.owner) ? '<span class="rb" style="background:#e8e4db">sin reacción</span>' : ""}<span class="iv">${e.val}</span>`
       + (isGM ? `<button data-c="rm" data-id="${esc(e.id)}" aria-label="Quitar de la iniciativa">✕</button>` : "") + "</div>";
@@ -1572,10 +1586,22 @@ function diagText(){
     "", ...log.slice(-40).map(x => x.join("  "))
   ].join("\n");
 }
-$("#btnDiag").onclick = () => {
+/* Cuánto ocupa cada extensión en los datos de la sala (Owlbear permite 16 kB en total) */
+async function sizeReport(){
+  if (!OBR) return [];
+  try {
+    const md = await OBR.room.getMetadata(), enc = new TextEncoder();
+    const rows = Object.entries(md).map(([k, v]) => [k, enc.encode(JSON.stringify(v)).length]).sort((a, b) => b[1] - a[1]);
+    const tot = rows.reduce((a, r) => a + r[1], 0);
+    const ours = rows.filter(r => r[0].startsWith("com.advelas.donesowl")).reduce((a, r) => a + r[1], 0);
+    return ["", `Datos de la sala (Owlbear permite 16 kB en total): ${(tot / 1024).toFixed(1)} kB usados · esta extensión ${(ours / 1024).toFixed(1)} kB`,
+      ...rows.slice(0, 8).map(r => `  ${(r[1] / 1024).toFixed(1).padStart(5)} kB  ${r[0]}`)];
+  } catch(e){ return ["", "No se pudo medir el uso de datos: " + (e?.message || e)]; }
+}
+$("#btnDiag").onclick = async () => {
   const p = $("#diag"), show = p.hidden;
   p.hidden = !show; $("#btnCopy").hidden = !show;
-  if (show) p.textContent = diagText();
+  if (show){ p.textContent = diagText(); p.textContent = diagText() + "\n" + (await sizeReport()).join("\n"); }
 };
 $("#btnCopy").onclick = async () => {
   try { await navigator.clipboard.writeText($("#diag").textContent); msg("Diagnóstico copiado."); }
@@ -1606,14 +1632,15 @@ async function init(){
       registerDiceListeners();
       players = readPlayers(await OBR.party.getPlayers());
       const md0 = await OBR.room.getMetadata();
-      queue = normQ(md0); combat = normC(md0?.[COMBK]); syncStatus(md0);
+      queue = normQ(md0); combat = normC(md0?.[COMBK]); syncStatus(md0); refreshTokenImgs();
       OBR.party.onChange(ps => { players = readPlayers(ps); renderParty(); });
       OBR.room.onMetadataChange(md => {
-        queue = normQ(md); combat = normC(md?.[COMBK]); syncStatus(md);
+        queue = normQ(md); combat = normC(md?.[COMBK]); syncStatus(md); refreshTokenImgs();
         if (inQ(selfId)) sent = false;
         updateReact(); renderParty();
       });
       OBR.player.onChange(p => { if ((p.role === "GM") !== isGM) applyRole(p.role); });
+      OBR.scene.onReadyChange(r => { if (r){ tokenImgKey = ""; refreshTokenImgs(); } });
       applyRole(await OBR.player.getRole());
       OBR.broadcast.onMessage(CH, ev => {
         const m = ev.data; if (!m) return;
