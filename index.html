@@ -328,6 +328,17 @@ body.float.min .rz{display:none}
 .adm .assign b{font:600 12px var(--f-label);text-transform:uppercase}
 .adm .assign .line{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:4px}
 .adm .ar.edit label.chk{flex-direction:row;align-items:center;gap:5px;font:500 13px var(--f-label);text-transform:none;color:var(--ink)}
+.don{grid-column:1/-1;border-top:2px solid rgba(0,0,0,.25);padding-top:8px;margin-top:4px}
+.don .hint{padding:4px 0}
+.don-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px;max-height:480px;overflow:auto;padding:2px}
+.app{background:#fff;border:2px solid var(--ink);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.app .ah{display:flex;gap:6px;align-items:flex-start;flex-wrap:wrap}
+.dbox{min-width:0;overflow:auto;white-space:pre-wrap;word-break:break-word;font:500 13px system-ui,"Segoe UI",sans-serif;border:2px solid var(--ink);border-radius:8px;padding:4px 8px;background:#fbfaf7}
+.dbox.an1{flex:1 1 140px;max-height:3.4em;font:600 15px var(--f-label);text-transform:uppercase;letter-spacing:.03em;white-space:normal}
+.dbox.at{flex:0 1 auto;max-height:3.4em;background:var(--yellow);font:500 12px var(--f-label);text-transform:uppercase;white-space:normal}
+.dbox.ar{max-height:4.6em}
+.dbox.ae{max-height:7.6em}
+.dlab{font:500 11px var(--f-label);text-transform:uppercase;color:var(--muted)}
 </style>
 </head>
 <body>
@@ -377,6 +388,7 @@ const DEFAULT = () => ({
   share: true,
   img: "",
   data: {},
+  don: { name:"", apps:[] },
   roll: { base:"", skill:"", bonus:"", pen:"", autoS:true, autoM:true, target:"everyone" },
   stats: {
     resFis:  { label:"Resistencia física",     kind:"res",   max:10, cur:10, color:"#d98a3d" },
@@ -409,6 +421,10 @@ function merge(data){
   base.name = String(data.name ?? "");
   base.img = typeof data.img === "string" ? data.img : "";
   base.share = data.share !== false;
+  const sn = (v, n) => typeof v === "string" ? v.slice(0, n) : "", dn = data.don || {};
+  base.don.name = sn(dn.name, 80);
+  base.don.apps = (Array.isArray(dn.apps) ? dn.apps : []).slice(0, 20)
+    .map(a => ({ n: sn(a?.n, 80), t: sn(a?.t, 80), r: sn(a?.r, 120), e: sn(a?.e, 1500) })).filter(a => a.n || a.t || a.r || a.e);
   for (const [key] of ALL_FIELDS){
     const n = Number(data.data?.[key]);
     if (data.data?.[key] != null && data.data?.[key] !== "" && Number.isFinite(n)) base.data[key] = Math.round(n);
@@ -630,7 +646,28 @@ function buildSheet(){
     box.append(sec);
   }
   buildRoll(box);
+  buildDon(box);
   updateRoll();
+}
+
+/* Aplicaciones de Don: se importan de la hoja y se muestran en cajas con barra de desplazamiento */
+function buildDon(box){
+  const D = state.don, sec = document.createElement("section"); sec.className = "sh don";
+  const h = document.createElement("h4"); h.textContent = D.name ? "Don · " + D.name : "Don"; sec.append(h);
+  if (!D.apps.length){
+    const p = document.createElement("div"); p.className = "hint";
+    p.textContent = "Sin aplicaciones todavía. Importa tu hoja para ver aquí las aplicaciones de tu Don.";
+    sec.append(p); box.append(sec); return;
+  }
+  const list = document.createElement("div"); list.className = "don-list";
+  for (const a of D.apps){
+    const card = document.createElement("article"); card.className = "app";
+    card.innerHTML = `<div class="ah"><div class="dbox an1" tabindex="0">${esc(a.n || "—")}</div>${a.t ? `<div class="dbox at" tabindex="0">${esc(a.t)}</div>` : ""}</div>`
+      + (a.r ? `<div class="dlab">Tirada</div><div class="dbox ar" tabindex="0">${esc(a.r)}</div>` : "")
+      + (a.e ? `<div class="dlab">Efectos</div><div class="dbox ae" tabindex="0">${esc(a.e)}</div>` : "");
+    list.append(card);
+  }
+  sec.append(list); box.append(sec);
 }
 
 const norm = t => String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
@@ -660,6 +697,29 @@ function parseSheet(XLSX, wb){
   return map;
 }
 
+/* Aplicaciones de Don: nombre del dato en la columna F (numerado) y su valor en la G, en la pestaña "Lista de cálculo" */
+function parseDon(XLSX, wb){
+  const name = wb.SheetNames.find(n => norm(n).includes("LISTA")) ?? (wb.SheetNames.length === 1 ? wb.SheetNames[0] : null);
+  if (!name) return null;
+  const rows = XLSX.utils.sheet_to_json(wb.Sheets[name], { header:1, raw:true, defval:null });
+  const text = v => (v === null || v === undefined ? "" : String(v)).replace(/\r/g, "").trim();
+  const don = { name:"", apps:[] }, apps = {};
+  let cur = 0, found = false;
+  for (const r of rows){
+    const m = norm(r[5]).replace(/\s+/g, "").match(/^(N\.?DON|N\.?APP|T\.?ACC|TIR|TIRADA|EFECTOS?)(\d*)$/);
+    if (!m) continue;
+    found = true;
+    const kind = m[1].replace(".", ""), v = text(r[6]);
+    if (kind === "NDON"){ if (!don.name) don.name = v; continue; }
+    if (kind === "NAPP") cur = m[2] ? Number(m[2]) : cur + 1;
+    const a = apps[m[2] ? Number(m[2]) : cur] ??= { n:"", t:"", r:"", e:"" };
+    if (kind === "NAPP") a.n = v; else if (kind === "TACC") a.t = v; else if (kind === "TIR" || kind === "TIRADA") a.r = v; else a.e = v;
+  }
+  if (!found) return null;
+  don.apps = Object.keys(apps).map(Number).sort((a, b) => a - b).map(k => apps[k]).filter(a => a.n || a.t || a.r || a.e);
+  return don;
+}
+
 function applySheet(map){
   let n = 0;
   for (const [key, , label] of ALL_FIELDS) if (label in map){ state.data[key] = Math.round(map[label]); n++; }
@@ -681,9 +741,11 @@ $("#sheetfile").onchange = async e => {
     const wb = csv ? XLSX.read(await f.text(), { type:"string" }) : XLSX.read(await f.arrayBuffer(), { type:"array" });
     const map = parseSheet(XLSX, wb);
     if (!map){ msg("No encontré la pestaña \"Lista de cálculo\"."); return; }
-    const n = applySheet(map);
-    if (!n){ msg("No reconocí ningún dato en las columnas A y B."); return; }
-    build(); save(); msg(`Hoja importada: ${n} valores.`);
+    const n = applySheet(map), don = parseDon(XLSX, wb), hasDon = !!don && !!(don.name || don.apps.length);
+    if (!n && !hasDon){ msg("No reconocí ningún dato en las columnas A y B."); return; }
+    if (hasDon) state.don = don;
+    build(); save();
+    msg(`Hoja importada: ${n} valores` + (hasDon ? ` · Don: ${don.apps.length} aplicación${don.apps.length === 1 ? "" : "es"}` : "") + ".");
   } catch(err){ msg("No se pudo leer el archivo: " + err.message); }
 };
 
@@ -921,8 +983,11 @@ function deobfuscate(str){
     return JSON.parse(td.decode(data));
   } catch(e){ return null; }
 }
+/* Participantes que no son jugadores (por ejemplo, el receptor de pantalla de Owlbear) y se ignoran en todas las listas */
+const IGNORED_PLAYERS = ["cast receiver"];
+const isIgnoredPlayer = p => IGNORED_PLAYERS.includes(String(p?.name ?? "").trim().toLowerCase());
 function readPlayers(ps){
-  return ps.map(p => {
+  return ps.filter(p => !isIgnoredPlayer(p)).map(p => {
     const m = p.metadata?.[META];
     return typeof m === "string" && m.startsWith("v2:") ? { ...p, metadata:{ ...p.metadata, [META]: deobfuscate(m) } } : p;
   });
