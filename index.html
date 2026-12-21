@@ -338,6 +338,12 @@ body.float.min .rz{display:none}
 .dbox.at{max-height:3.6em;background:var(--yellow)}
 .dbox.ar{max-height:4.8em}
 .dbox.ae{height:7.8em}
+textarea.dbox{display:block;width:100%;resize:vertical;background:#fff;outline:2px dashed #8a857c;outline-offset:1px}
+textarea.dbox.at{background:var(--yellow)}
+textarea.dbox.an1,textarea.dbox.at{height:2.4em}
+textarea.dbox.ar{height:3.4em}
+.don-act{display:flex;gap:6px;justify-content:flex-end;margin-top:4px}
+.don-act button{padding:3px 10px;font-size:12px}
 .dbox::-webkit-scrollbar{width:8px}
 .dbox::-webkit-scrollbar-thumb{background:#8a857c;border-radius:4px}
 .dbox::-webkit-scrollbar-track{background:#e8e4db}
@@ -657,18 +663,45 @@ function buildSheet(){
 }
 
 /* Aplicaciones de Don: se importan de la hoja y se muestran en cajas con barra de desplazamiento */
-function donHTML(D, empty){
+function donHTML(D, empty, editable){
   let h = '<section class="sh don"><h4>Don</h4>';
   if (D.name) h += `<div class="dbox dn" tabindex="0">${esc(D.name)}</div>`;
   if (!D.apps.length) return h + `<div class="hint">${empty}</div></section>`;
-  return h + '<div class="don-list">' + D.apps.map(a => '<article class="app">'
+  return h + '<div class="don-list">' + D.apps.map((a, i) => '<article class="app">'
     + [["Nombre APP", a.n, "an1"], ["Tipo de acción", a.t, "at"], ["Tirada", a.r, "ar"], ["Efectos", a.e, "ae"]]
       .map(([l, v, c]) => `<div class="dlab">${l}</div><div class="dbox ${c}" tabindex="0" role="group" aria-label="${l}">${esc(v || "—")}</div>`).join("")
+    + (editable ? `<div class="don-act"><button type="button" data-don="edit" data-i="${i}">Editar</button></div>` : "")
     + "</article>").join("") + "</div></section>";
 }
 function buildDon(box){
-  box.insertAdjacentHTML("beforeend", donHTML(state.don, "Sin aplicaciones todavía. Importa tu hoja para ver aquí las aplicaciones de tu Don."));
+  box.insertAdjacentHTML("beforeend", donHTML(state.don, "Sin aplicaciones todavía. Importa tu hoja para ver aquí las aplicaciones de tu Don.", true));
 }
+
+/* Edición de una tarjeta: los campos pasan a ser cuadros de texto hasta Guardar o Cancelar */
+const DON_FIELDS = [["n", 80, "an1"], ["t", 80, "at"], ["r", 120, "ar"], ["e", 1500, "ae"]];
+$("#sheet").addEventListener("click", ev => {
+  const b = ev.target.closest("[data-don]"); if (!b) return;
+  const card = b.closest(".app"), a = state.don.apps[Number(b.dataset.i)]; if (!a) return;
+  if (b.dataset.don === "edit"){
+    DON_FIELDS.forEach(([k, max, c]) => {
+      const box = card.querySelector(".dbox." + c), ta = document.createElement("textarea");
+      ta.className = box.className; ta.dataset.k = k; ta.maxLength = max; ta.value = a[k];
+      ta.setAttribute("aria-label", box.getAttribute("aria-label"));
+      box.replaceWith(ta);
+    });
+    b.parentElement.innerHTML = `<button type="button" data-don="save" data-i="${b.dataset.i}">Guardar</button><button type="button" data-don="cancel" data-i="${b.dataset.i}">Cancelar</button>`;
+    card.querySelector("textarea").focus();
+    return;
+  }
+  // Se actualiza solo esta tarjeta, para no perder lo que se esté editando en otras
+  if (b.dataset.don === "save"){
+    const next = Object.fromEntries([...card.querySelectorAll("textarea")].map(t => [t.dataset.k, t.value.trim()]));
+    if (!Object.values(next).some(Boolean)){ msg("La aplicación no puede quedar vacía."); return; }
+    Object.assign(a, next); save(); msg("Aplicación guardada.");
+  }
+  const tmp = document.createElement("div"); buildDon(tmp);
+  card.replaceWith(tmp.querySelectorAll(".app")[Number(b.dataset.i)]);
+});
 
 /* Los metadatos de Owlbear tienen poco espacio: si el Don es muy largo, se recortan los efectos al compartirlo */
 function donForShare(){
@@ -1010,7 +1043,10 @@ function share(){
     const sx = {};
     for (const k in state.stats){ const st = state.stats[k]; sx[k] = [st.cur, st.unlimited ? null : st.max, st.color, st.prot]; }
     const payload = { on:state.share, name:state.name, thumb, s:sx, d:{ ...state.data }, don:donForShare() };
-    OBR.player.setMetadata({ [META]: obfuscate(payload) }).catch(()=>{});
+    OBR.player.setMetadata({ [META]: obfuscate(payload) }).catch(e => {
+      diag("no se pudo compartir la ficha: " + (e?.error?.message || e?.message || e));
+      msg("No se pudo compartir tu ficha con el GM.");
+    });
   }), 250);
 }
 
