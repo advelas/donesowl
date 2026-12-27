@@ -143,6 +143,9 @@ body{background:transparent;min-height:100vh}
 button{background:#fff;color:var(--ink);border:2px solid var(--ink);border-radius:8px;font:500 13px var(--f-label);letter-spacing:.04em;text-transform:uppercase}
 button:hover{filter:none;background:var(--yellow)}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #2b6fff;outline-offset:1px}
+footer .btnlink{flex:1;display:flex;align-items:center;justify-content:center;text-align:center;background:#fff;color:var(--ink);border:2px solid var(--ink);border-radius:8px;padding:6px 10px;font:500 13px var(--f-label);letter-spacing:.04em;text-transform:uppercase;text-decoration:none}
+footer .btnlink:hover{background:var(--yellow)}
+footer .btnlink:focus-visible{outline:2px solid #2b6fff;outline-offset:1px}
 .dmg{background:var(--danger);color:#fff}
 .dmg:hover{background:#e0503f}
 .ok{padding:2px 8px}
@@ -378,6 +381,7 @@ body.float.min .rz{display:none}
 <label class="cfg" style="font-size:13px"><input type="checkbox" id="share"> Compartir mi ficha con la party (el GM siempre la ve)</label>
 <footer>
   <button id="importSheet">Importar hoja (Excel o CSV)</button>
+  <a class="btnlink" href="https://raw.githubusercontent.com/advelas/donesowl/main/sheet_base.xlsx" target="_blank" rel="noopener">Descargar hoja base</a>
   <button id="reset">Reiniciar ficha</button>
   <input id="sheetfile" type="file" accept=".xlsx,.xlsm,.csv" hidden>
 </footer>
