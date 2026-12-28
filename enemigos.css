@@ -23,10 +23,9 @@
 .en-tools{display:flex;flex-wrap:wrap;gap:6px}
 .en-meter{display:flex;flex-direction:column;gap:4px}
 .en-mtop{display:flex;gap:10px;align-items:baseline;font:500 13px var(--f-label);text-transform:uppercase}
-.en-pen{color:#c0392b}.en-val{margin-left:auto;font-variant-numeric:tabular-nums}
+.en-val{margin-left:auto;font-variant-numeric:tabular-nums}
 .en-bar{position:relative;height:10px;border:2px solid var(--ink);border-radius:6px;overflow:hidden}
 .en-bar i{display:block;height:100%}
-.en-bar::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent 33.1%,var(--ink) 33.1% 33.6%,transparent 33.6% 66.4%,var(--ink) 66.4% 66.9%,transparent 66.9%)}
 .en-row{display:flex;gap:6px;align-items:center}
 .en-row button{padding:3px 8px}
 .en .en-row .en-amt{width:90px}
@@ -36,3 +35,9 @@
 .en-token img{width:40px;height:40px;object-fit:contain;border:2px solid var(--ink);border-radius:6px}
 .en-token span{margin-right:auto;font:500 13px var(--f-label);text-transform:uppercase}
 .en-token button{padding:3px 8px}
+.en-tools select{border:2px solid var(--ink);border-radius:8px;background:#fff;color:var(--ink);font:500 13px var(--f-label)}
+.en-roll{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.en .en-roll input{flex:1 1 180px;border:2px solid var(--ink);border-radius:8px;padding:5px 8px}
+.en-roll button{flex:0 0 130px;padding:6px;background:var(--orange)}
+.en-result:empty{display:none}
+.en-result{width:100%;font-weight:600}

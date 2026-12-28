@@ -1,6 +1,6 @@
 {
   "name": "Dones, el Juego de Rol",
-  "version": "1.10.0",
+  "version": "1.12.0",
   "manifest_version": 1,
   "description": "Panel de control para el juego de rol Dones, controla tu party, enfrentamientos, estados y hoja de personaje.",
   "author": "advelas",
@@ -8,7 +8,7 @@
   "action": {
     "title": "Ficha",
     "icon": "https://advelas.github.io/donesowl/icon.svg",
-    "popover": "https://advelas.github.io/donesowl/index.html?v=1.10.0",
+    "popover": "https://advelas.github.io/donesowl/index.html?v=1.12.0",
     "width": 780,
     "height": 760
   },

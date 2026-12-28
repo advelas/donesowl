@@ -9,7 +9,7 @@ const SDK_URL = "https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm";   
 const okAsset = a => a && /^https:\/\//.test(a.image?.url) && a.grid?.dpi > 0 && a.grid.offset ? { image:a.image, grid:a.grid } : null;
 const splitName = n => { const m = String(n).trim().match(/^(.*?)\s*(\d+)?$/); return { base: m[1] || "Enemigo", num: m[2] ? Number(m[2]) : null }; };
 
-export function createEnemies({ box, getOBR, getCombat, send, isGM, esc, msg, parseDelta, penalty }){
+export function createEnemies({ box, getOBR, getCombat, send, isGM, esc, msg, parseDelta, checkDicePlus, SRC, BASE_DICE, getSelfId }){
   let list = [], loadedKey = "", armed = "";
   const key = () => "donesowl-enemigos:" + (getOBR()?.room?.id || "local");
   const uid = () => "enemy-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -97,12 +97,46 @@ export function createEnemies({ box, getOBR, getCombat, send, isGM, esc, msg, pa
 <span>${x.tokenId ? "Token vinculado" : x.asset ? "Imagen elegida" : "Sin token"}</span>
 <button data-e="pick">Elegir imagen</button><button data-e="deploy">Desplegar token</button>
 <button data-e="link">Vincular seleccionado</button>${x.tokenId ? '<button data-e="unlink">Desvincular</button>' : ""}</div>`;
+  /* ---------- Tiradas con Dice+ ---------- */
+  const TKEY = "donesowl-enemigos:visible", pending = new Map(), results = new Map();
+  let target = "everyone", listening = false;
+  try { target = localStorage.getItem(TKEY) || target; } catch(e){}
+  function showResult(id, text){
+    results.set(id, text);
+    const out = box.querySelector(`[data-id="${id}"] .en-result`); if (out) out.textContent = text;
+  }
+  function listen(){
+    if (listening) return; listening = true;
+    const on = (ch, fn) => getOBR().broadcast.onMessage(`${SRC}/${ch}`, ev => {
+      const d = ev.data, id = d && pending.get(d.rollId); if (!id) return;
+      pending.delete(d.rollId); fn(id, d);
+    });
+    on("roll-result", (id, d) => showResult(id, `Total ${d.result?.totalValue}: ${d.result?.rollSummary ?? ""}`));
+    on("roll-error", (id, d) => showResult(id, "Dice+ no pudo hacer la tirada: " + d.error));
+  }
+  async function roll(x){
+    const OBR = getOBR(); if (!OBR) return msg("Las tiradas solo funcionan dentro de Owlbear Rodeo.");
+    const mod = String(x.mod ?? "").trim() ? parseDelta(x.mod, "+") : 0;
+    if (mod === null) return msg("Modificador no válido. Ej.: 2, -1 o 3-1");
+    if (!(await checkDicePlus())) return msg("No encuentro Dice+. Instálalo en la sala para poder tirar.");
+    const total = mod, name = label(x).replace(/#/g, "");
+    const rollId = "roll_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+    listen(); pending.set(rollId, x.id); showResult(x.id, "Tirando…");
+    OBR.broadcast.sendMessage("dice-plus/roll-request", {
+      rollId, playerId:getSelfId(), playerName:await OBR.player.getName(), rollTarget:target,
+      diceNotation:BASE_DICE + (total ? (total > 0 ? "+" : "") + total : "") + " #Tirada de " + name,
+      showResults:true, timestamp:Date.now(), source:SRC
+    }, { destination:"ALL" });
+  }
+  const rollRow = x => `<div class="en-roll"><input data-f="mod" value="${esc(x.mod ?? "")}" placeholder="Modificadores: +2 o -1" autocomplete="off" aria-label="Modificadores de tirada">
+<button data-e="roll">Tirar</button><output class="en-result">${esc(results.get(x.id) || "")}</output></div>`;
+
   const meterInfo = (x, k) => {
-    const max = maxOf(x[k]), cur = curOf(x, k), p = max ? penalty({ cur, max }) : 0;
-    return { w:max ? cur / max * 100 : 0, val:max ? `${cur} / ${max}` : "Sin máximo", pen:p ? `Penalizador -${p}` : "" };
+    const max = maxOf(x[k]), cur = curOf(x, k);
+    return { w:max ? cur / max * 100 : 0, val:max ? `${cur} / ${max}` : "Sin máximo" };
   };
   const meter = (x, [k, l, c]) => { const m = meterInfo(x, k); return `<div class="en-meter" data-m="${k}">
-<div class="en-mtop"><b>${l}</b><span class="en-pen">${m.pen}</span><span class="en-val">${m.val}</span></div>
+<div class="en-mtop"><b>${l}</b><span class="en-val">${m.val}</span></div>
 <div class="en-bar"><i style="width:${m.w}%;background:${c}"></i></div>
 <div class="en-row"><input class="en-amt" placeholder="-3 / +2" autocomplete="off" aria-label="${l}: sin signo resta, con + suma"><button data-e="apply">Aplicar</button>
 <label>Máx <input type="number" min="1" data-f="${k}" value="${esc(x[k])}"></label></div></div>`; };
@@ -110,7 +144,6 @@ export function createEnemies({ box, getOBR, getCombat, send, isGM, esc, msg, pa
     const k = el.dataset.m, m = meterInfo(x, k);
     el.querySelector(".en-bar i").style.width = m.w + "%";
     el.querySelector(".en-val").textContent = m.val;
-    el.querySelector(".en-pen").textContent = m.pen;
   }
   function apply(el, x){
     const inp = el.querySelector(".en-amt"), k = el.dataset.m;
@@ -162,13 +195,14 @@ export function createEnemies({ box, getOBR, getCombat, send, isGM, esc, msg, pa
 <div class="en-stats">${STATS.map(([k, l]) => `<label>${l}<input type="number" data-f="${k}" value="${esc(x[k])}"></label>`).join("")}</div></div>
 ${METERS.map(m => meter(x, m)).join("")}
 ${tokenRow(x)}
+${rollRow(x)}
 <div class="en-actions"><button data-e="init">${on ? "Quitar de la iniciativa" : "Añadir a la iniciativa"}</button>
 <button data-e="dup">Duplicar</button><button data-e="exp">Exportar</button><button data-e="del"${armed === x.id ? ' class="dmg"' : ""}>${armed === x.id ? "Confirmar borrado" : "Eliminar"}</button></div></article>`;
   };
   function render(){
     if (box.hidden || !isGM()) return;
     if (loadedKey !== key()) load();
-    box.innerHTML = `<div class="en-top"><h2>Tarjetas de enemigos comunes</h2><span class="en-tools"><button data-e="imp">Importar</button><button data-e="expall">Exportar todos</button><button data-e="new">Crear enemigo</button></span></div>`
+    box.innerHTML = `<div class="en-top"><h2>Tarjetas de enemigos comunes</h2><span class="en-tools"><select data-target aria-label="Tiradas visibles para">${[["everyone","Tiradas: todos"],["gm_only","Tiradas: solo GM"]].map(([v, t]) => `<option value="${v}"${v === target ? " selected" : ""}>${t}</option>`).join("")}</select><button data-e="imp">Importar</button><button data-e="expall">Exportar todos</button><button data-e="new">Crear enemigo</button></span></div>`
       + (list.map(card).join("") || '<div class="empty">Aún no hay enemigos. Pulsa "Crear enemigo" para rellenar la primera tarjeta.</div>');
   }
   /* Cambios en la cola: solo se actualizan los botones, para no interrumpir lo que se esté escribiendo */
@@ -185,7 +219,8 @@ ${tokenRow(x)}
     const x = find(e.target.closest(".en")?.dataset.id), f = e.target.dataset.f;
     if (x && f && f !== "salud" && f !== "mental"){ x[f] = e.target.value; save(); }
   });
-  box.addEventListener("change", e => {                 // nombre o iniciativa: se refleja en la cola
+  box.addEventListener("change", e => {
+    if (e.target.dataset.target !== undefined){ target = e.target.value; try { localStorage.setItem(TKEY, target); } catch(_){} return; }                 // nombre o iniciativa: se refleja en la cola
     const x = find(e.target.closest(".en")?.dataset.id), f = e.target.dataset.f;
     if (x && (f === "salud" || f === "mental")){       // cambiar el máximo desplaza el actual, como en la ficha
       const old = maxOf(x[f]), max = maxOf(e.target.value), cur = old ? curOf(x, f) : max;
@@ -202,6 +237,7 @@ ${tokenRow(x)}
     if (a === "imp") return picker.click();
     if (a === "expall") return exportar(list, "enemigos-dones");
     if (!x) return;
+    if (a === "roll") return roll(x);
     if (a === "apply") return apply(b.closest(".en-meter"), x);
     if (a === "exp") return exportar([x], x.name || "enemigo");
     if (a === "init"){
@@ -224,7 +260,9 @@ ${tokenRow(x)}
     save(); render();
   });
   box.addEventListener("keydown", e => {
-    if (e.key !== "Enter" || !e.target.classList.contains("en-amt")) return;
+    if (e.key !== "Enter") return;
+    if (e.target.dataset.f === "mod"){ const y = find(e.target.closest(".en").dataset.id); if (y) roll(y); return; }
+    if (!e.target.classList.contains("en-amt")) return;
     e.preventDefault();
     const x = find(e.target.closest(".en").dataset.id); if (x) apply(e.target.closest(".en-meter"), x);
   });

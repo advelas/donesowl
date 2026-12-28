@@ -351,7 +351,7 @@ body.float.min .rz{display:none}
 .app textarea{resize:vertical;min-height:5.5em}
 .app label{display:flex;flex-direction:column;gap:2px}
 </style>
-<link rel="stylesheet" href="enemigos.css?v=1.10.0">
+<link rel="stylesheet" href="enemigos.css?v=1.12.0">
 </head>
 <body>
 <div id="fbar" hidden>
@@ -394,7 +394,7 @@ body.float.min .rz{display:none}
 <div id="diagfoot"><button id="btnDiag">Diagnóstico</button><button id="btnCopy" hidden>Copiar</button><pre id="diag" hidden></pre></div>
 
 <script type="module">
-import { createEnemies } from "./enemigos.js?v=1.10.0";
+import { createEnemies } from "./enemigos.js?v=1.12.0";
 // Si estados.js falta en el sitio, el resto de la extensión sigue funcionando (sin estados)
 const E = await import("./estados.js").catch(() => ({}));
 const { TIER_COLOR = {}, mergeDefs = () => [], iconSrc = () => "", normS = () => [], okIcon = () => false } = E;
@@ -1715,7 +1715,7 @@ document.querySelectorAll(".rz").forEach(el => {
 
 const savedTab = FLOAT ? localStorage.getItem("ficha-tab") : "";
 let curTab = ["mine", "party", "combat", "enemies"].includes(savedTab) ? savedTab : "mine";
-const enemies = createEnemies({ box:$("#enemies"), getOBR:() => OBR, getCombat:() => combat, send, isGM:() => isGM, esc, msg, parseDelta, penalty });
+const enemies = createEnemies({ box:$("#enemies"), getOBR:() => OBR, getCombat:() => combat, send, isGM:() => isGM, esc, msg, parseDelta, checkDicePlus, SRC, BASE_DICE, getSelfId:() => selfId });
 function tab(name){
   curTab = name;
   if (FLOAT) try { localStorage.setItem("ficha-tab", name); } catch(e){}
