@@ -41,3 +41,13 @@
 .en-roll button{flex:0 0 130px;padding:6px;background:var(--orange)}
 .en-result:empty{display:none}
 .en-result{width:100%;font-weight:600}
+#npcs{display:flex;flex-direction:column;gap:10px}
+#npcs[hidden]{display:none}
+#npcs summary{cursor:pointer}
+.pj-body{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.pj-roll{display:flex;flex-wrap:wrap;gap:6px}
+.pj-roll>*{flex:1 1 150px}
+#npcs .pj-roll input,#npcs select{border:2px solid var(--ink);border-radius:8px;padding:5px;background:#fff;color:var(--ink)}
+.pj-roll button{background:var(--orange)}
+.pj-pen{color:#c0392b}
+.pj-meters{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
